@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>JubiGlee sign-in trial</title>
+</head>
+<body style="font-family: Verdana, sans-serif; max-width: 480px; margin: auto; padding: 16px">
+  <h1>JubiGlee sign-in trial</h1>
+  <div id="button"></div>
+  <p id="result" role="status">Sign in to test.</p>
+  <script>
+    const CLIENT_ID = '411703013275-860krd30pi5g5pttdtkpg88c9iua13aq.apps.googleusercontent.com';
+    const SERVER = 'https://script.google.com/macros/s/AKfycby5W6WGF8tdiRP8W7Z28E7HhOafv-3ZPQtjLAqFSQir2Jf6ENuBqaLQ28_iXAF_B89kXw/exec';
+    const result = document.getElementById('result');
+
+    function signedIn(response) {
+      result.textContent = 'Checking…';
+      fetch(SERVER, { method: 'POST', body: JSON.stringify({ token: response.credential }) })
+        .then(reply => reply.json())
+        .then(who => result.textContent = who.ok ? '✓ Signed in as ' + who.name + ' (' + who.email + ')' : 'Not accepted: ' + who.error)
+        .catch(error => result.textContent = 'Could not reach the server: ' + error.message);
+    }
+
+    window.onload = () => {
+      if (!window.google) { result.textContent = 'Google sign-in did not load.'; return; }
+      google.accounts.id.initialize({ client_id: CLIENT_ID, callback: signedIn });
+      google.accounts.id.renderButton(document.getElementById('button'), { theme: 'outline', size: 'large' });
+    };
+  </script>
+  <script src="https://accounts.google.com/gsi/client" async></script>
+</body>
+</html>
