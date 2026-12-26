@@ -107,7 +107,7 @@
     <p>Sign in to browse the choral repertoire.</p>
     <div id="button"></div>
     <div id="notice" hidden>
-      <p><b>Privacy notice.</b> JubiGlee stores your name and email to recognise you, and later what you save in your library. The site owner can see this. Ask the owner if you want your account deleted.</p>
+      <p><b>Privacy notice.</b> JubiGlee stores your name, your email, what you save in your library and the pieces you submit. It uses them only to run this site. The site owner can see all of it; other users cannot see your library. To have your account and data deleted, ask the person who invited you. If you are under 18, ask a parent or teacher before joining.</p>
       <p><label><input type="checkbox" id="agree"> I agree</label></p>
       <p><button id="join" type="button" class="primary">Create my account</button></p>
     </div>
@@ -1335,7 +1335,10 @@
     }).catch(error => $('gateMessage').textContent = error.message);
   }
   $('join').addEventListener('click', () => $('agree').checked ? signIn(true) : $('gateMessage').textContent = 'Tick the box to continue.');
-  $('signOut').addEventListener('click', () => { sessionStorage.removeItem('session'); if (window.google) google.accounts.id.disableAutoSelect(); location.reload(); });
+  $('signOut').addEventListener('click', () => {
+    const leave = () => { sessionStorage.removeItem('session'); if (window.google) google.accounts.id.disableAutoSelect(); location.reload(); };
+    call('signOut').then(leave, leave);
+  });
   window.onload = () => {
     if (session) call('me').then(enter).catch(error => $('gateMessage').textContent = error.message);
     if (!window.google) { $('gateMessage').textContent = 'Google sign-in did not load.'; return; }
