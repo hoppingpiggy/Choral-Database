@@ -120,6 +120,7 @@
         <button id="tabFinder" type="button" aria-current="true">My Library</button>
         <button id="tabPublic" type="button">Public search</button>
         <button id="tabSources" type="button">Repertoire Finder</button>
+        <button id="tabSubs" type="button">Submissions</button>
       </nav>
       <span class="meta"><span id="who"></span> <button id="signOut" type="button">Sign out</button></span>
     </header>
@@ -136,6 +137,7 @@
         <p><button id="sourceSave" type="button" class="primary">Add to the list</button></p>
       </details>
     </section>
+    <section id="subs" hidden style="max-width:640px;margin:auto"></section>
     <section id="editor" hidden></section>
     <div id="finder">
       <p id="publicNote" class="meta" hidden>Public preview: your personal details are left out.</p>
@@ -183,7 +185,9 @@
   const Api = {
     getCatalogue: () => call('getCatalogue'), getPublicCatalogue: () => call('getPublicCatalogue'),
     savePiece: request => call('savePiece', request), getSources: () => call('getSources'), addSource: request => call('addSource', request),
-    saveMine: entry => call('saveMine', entry), removeMine: ref => call('removeMine', ref)
+    saveMine: entry => call('saveMine', entry), removeMine: ref => call('removeMine', ref),
+    submitPiece: (values, ok) => call('submitPiece', values, ok), mySubmissions: () => call('mySubmissions'),
+    listSubmissions: () => call('listSubmissions'), decideSubmission: request => call('decideSubmission', request)
   };
 </script>
   <script>
@@ -1050,6 +1054,8 @@
   // Repertoire Finder screen
   function showPage(page) {
     $('editor').hidden = true;
+    $('subs').hidden = page !== 'subs';
+    $('tabSubs').setAttribute('aria-current', page === 'subs');
     $('finder').hidden = page === 'sources';
     $('sources').hidden = page !== 'sources';
     $('tabFinder').setAttribute('aria-current', page === 'finder');
@@ -1163,6 +1169,7 @@
     $('add').hidden = true;
     $('sourceAdd').hidden = true;
     $('tabPublic').textContent = 'Browse';
+    $('tabSubs').textContent = 'Submit a piece';
     $('tabFinder').setAttribute('aria-current', 'false');
     $('tabPublic').setAttribute('aria-current', 'true');
   }
@@ -1219,6 +1226,90 @@
     box.append(message);
     return box;
   }
+</script>
+<script>
+  // ===== Submit a piece (users) and review submissions (owner) =====
+  const SUB_FORM = [['title', 'Title (required)'], ['composer', 'Composer (required), as SURNAME, Given'], ['divisi', 'Voicing (required), such as SATB'],
+    ['linkType', 'Kind of link (required)'], ['link', 'Link to the piece (required)'], ['arranger', 'Arranger'], ['publisher', 'Publisher'],
+    ['year', 'Year published'], ['key', 'Starting key'], ['note', 'Note to the approver']];
+  const LINK_TYPES = [['Buy a physical copy', 'physical'], ['Buy a digital copy', 'digital'], ['Free copy (CPDL or IMSLP)', 'free']];
+
+  function subForm(start) {
+    const box = el('div'), inputs = {};
+    SUB_FORM.forEach(([key, label]) => {
+      const wrap = el('label', label, 'field');
+      const input = el(key === 'linkType' || key === 'key' ? 'select' : 'input');
+      if (key === 'linkType') LINK_TYPES.forEach(([text, value]) => input.add(new Option(text, value)));
+      if (key === 'key') ['', ...KEYS].forEach(k => input.add(new Option(k || 'Not known', k)));
+      if (start && start[key]) input.value = start[key];
+      inputs[key] = input;
+      wrap.append(input);
+      box.append(wrap);
+    });
+    return { box, read: () => Object.fromEntries(Object.entries(inputs).map(([k, i]) => [k, i.value.trim()])) };
+  }
+
+  // runs one server call, showing errors or likely duplicates without losing what was typed
+  function run_(button, message, job, retry, done) {
+    button.disabled = true;
+    message.replaceChildren(el('p', 'Sending…'));
+    job().then(result => {
+      button.disabled = false;
+      if (result.errors) message.replaceChildren(...result.errors.map(e => el('p', e, 'error')));
+      else if (result.duplicates) message.replaceChildren(el('p', 'This may already be in the database:'),
+        ...result.duplicates.map(d => el('p', d)), act('It is a different version: continue', retry));
+      else done(result);
+    }).catch(error => {
+      button.disabled = false;
+      message.replaceChildren(el('p', 'Not sent: ' + error.message, 'error'));
+    });
+  }
+
+  function openSubs() {
+    showPage('subs');
+    const box = $('subs');
+    box.replaceChildren(el('p', 'Loading…'));
+    (isUser ? Api.mySubmissions() : Api.listSubmissions()).then(list => isUser ? drawSubmit(list) : drawReview(list))
+      .catch(error => box.replaceChildren(el('p', 'Could not load: ' + error.message, 'error'), act('Try again', openSubs)));
+  }
+
+  function drawSubmit(list, notice) {
+    const form = subForm(), message = el('div');
+    message.setAttribute('role', 'status');
+    const send = confirmed => run_(button, message, () => Api.submitPiece(form.read(), confirmed), () => send(true),
+      () => Api.mySubmissions().then(next => drawSubmit(next, '✓ Sent for approval.')));
+    const button = act('Send for approval', () => send(false));
+    button.className = 'primary';
+    const mine = list.slice().reverse().map(s => el('p', s.title + ' · ' + s.status + (s.ref ? ' · ' + s.ref : '') + (s.reason ? ' · ' + s.reason : '')));
+    $('subs').replaceChildren(el('h2', 'Submit a piece'), el('p', notice || 'Share a piece that is not in the database yet.'),
+      form.box, button, message, el('h3', 'My submissions'), ...(mine.length ? mine : [el('p', 'None yet.')]));
+  }
+
+  function drawReview(list, notice) {
+    const cards = list.map(s => {
+      const card = el('details', '', 'part'), form = subForm(s), message = el('div'), reason = el('input');
+      card.append(el('summary', s.title + ' · ' + s.composer), el('p', 'From ' + s.email + ' on ' + s.submitted, 'meta'));
+      const link = el('a', 'Open the link');
+      link.href = s.link;
+      link.rel = 'noopener';
+      reason.setAttribute('aria-label', 'Reason for rejecting');
+      reason.placeholder = 'Reason, needed to reject';
+      const decide = (button, approve, confirmed) => run_(button, message,
+        () => Api.decideSubmission({ id: s.id, approve, confirmed, reason: reason.value, values: form.read() }),
+        () => decide(button, approve, true),
+        result => Api.listSubmissions().then(next => {
+          drawReview(next, approve ? '✓ Approved as ' + result.ref : 'Rejected.');
+          if (approve) Api.getCatalogue().then(data => { pieces = prepare(data.pieces); lists = data.lists; refreshFilters(); show(); });
+        }));
+      const yes = act('Approve', () => decide(yes, true, false)), no = act('Reject', () => decide(no, false, false));
+      yes.className = 'primary';
+      card.append(link, form.box, yes, reason, no, message);
+      return card;
+    });
+    $('subs').replaceChildren(el('h2', 'Waiting for approval (' + list.length + ')'), el('p', notice || ''), ...cards);
+  }
+
+  $('tabSubs').addEventListener('click', openSubs);
 </script>
 <script>
   // Nothing loads until the server has confirmed who you are
