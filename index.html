@@ -3,6 +3,7 @@
 <head>
   <meta charset="utf-8">
   <base target="_blank">
+<script src="config.js"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>JubiGlee Repertoire</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap">
@@ -171,8 +172,7 @@
     </dialog>
   </main>
   <script>
-  const CLIENT_ID = '411703013275-860krd30pi5g5pttdtkpg88c9iua13aq.apps.googleusercontent.com';
-  const SERVER = 'https://script.google.com/macros/s/AKfycby5W6WGF8tdiRP8W7Z28E7HhOafv-3ZPQtjLAqFSQir2Jf6ENuBqaLQ28_iXAF_B89kXw/exec';
+  // CLIENT_ID and SERVER come from config.js
   let session = sessionStorage.getItem('session') || '';
   const call = (action, ...args) => fetch(SERVER, { method: 'POST', body: JSON.stringify({ action, session, args }) })
     .then(reply => reply.json()).then(data => {
@@ -182,7 +182,8 @@
     });
   const Api = {
     getCatalogue: () => call('getCatalogue'), getPublicCatalogue: () => call('getPublicCatalogue'),
-    savePiece: request => call('savePiece', request), getSources: () => call('getSources'), addSource: request => call('addSource', request)
+    savePiece: request => call('savePiece', request), getSources: () => call('getSources'), addSource: request => call('addSource', request),
+    saveMine: entry => call('saveMine', entry), removeMine: ref => call('removeMine', ref)
   };
 </script>
   <script>
@@ -308,7 +309,7 @@
   const NONE = 'Not yet entered';
   const NAMES = { composer: 'Composer', theme: 'Theme', purpose: 'Purpose', voicing: 'Voicing', language: 'Language',
     difficulty: 'Difficulty', size: 'Size', workType: 'Type', instrument: 'Accompaniment', maxMinutes: 'Up to (minutes)', tag: 'Tag' };
-  let pieces = [], lists = {}, choirOn = false, showUnknown = false, isPublic = false, request = 0;
+  let isUser = false, mineOnly = false, pieces = [], lists = {}, choirOn = false, showUnknown = false, isPublic = false, request = 0;
 
   function el(tag, text, className) {
     const node = document.createElement(tag);
@@ -519,6 +520,7 @@
     $('piece').hidden = !p;
     $('finder').classList.toggle('viewing', !!p);
     if (!p) return;
+    const hide = isUser ? !p.mine : isPublic;
     const title = el('h2', p.title);
     title.tabIndex = -1;
     const by = join(p.composer, p.composer2) || 'Composer ' + NONE.toLowerCase();
@@ -535,7 +537,10 @@
 
     // the main thing to do with a piece is open its score
     const actions = el('div', '', 'actions');
-    if (!isPublic) {
+    if (isUser) {
+      if (links(p.link).length) actions.append(linkButton('Open my copy', links(p.link)[0], 'primary'));
+      parts.push(actions, mineForm(p));
+    } else if (!hide) {
       if (/^https?:/i.test(p.link)) actions.append(linkButton('Open score', p.link, 'primary'));
       else parts.push(el('p', 'Score link not yet entered.', 'meta'));
       actions.append(act('Edit this piece', () => openEditor(p)));
@@ -546,15 +551,15 @@
       ...section('At a glance', [['Reference No.', p.ref], ['Voicing', p.divisi], ['Key', p.key], ['Duration', p.duration], ['Difficulty', stars(p.difficulty)]]),
       ...section('Voice ranges', [['Soprano', range(p.sLow, p.sHigh)], ['Alto', range(p.aLow, p.aHigh)], ['Tenor', range(p.tLow, p.tHigh)], ['Bass', range(p.bLow, p.bHigh)]]),
       ...section('Accompaniment', [['Type', INSTRUMENTS[p.accompaniment] || p.accompaniment], ['Solos', p.solis], ['Solo instrument', p.solo], ['Ensemble', p.ensemble], ['Orchestra', p.orchestra]]),
-      ...section('When to sing it', [['Purpose', p.purpose], ['Themes', p.themes], ...(isPublic ? [] : [['Tags', p.tags]])]),
+      ...section('When to sing it', [['Purpose', p.purpose], ['Themes', p.themes], ...(hide ? [] : [['Tags', p.tags]])]),
       ...section('About the work', [['Type', p.workType], ['Part of', p.details], ['Size', p.size]]),
       ...section('About the music', [['Publisher', p.publisher], ['Year published', p.year], ['Language', p.language], ['Text source', p.textSource]]),
-      ...(isPublic ? [] : section('Your library and notes', [['In my library', p.library], ['Remarks', p.remarks], ['Licence to perform', p.permission === 'TRUE' ? 'Marked' : 'Not marked']])),
-      el('h3', isPublic ? 'Buy copies' : 'Buy copies and annotated scores'));
+      ...(hide ? [] : section('Your library and notes', [['In my library', p.library], ['Remarks', p.remarks], ...(isUser ? [] : [['Licence to perform', p.permission === 'TRUE' ? 'Marked' : 'Not marked']])])),
+      el('h3', hide ? 'Buy copies' : 'Buy copies and annotated scores'));
 
     const shops = el('div', '', 'actions'), missing = [];
     const sorted = links(p.buyPhysical).concat(links(p.buyDigital));
-    LINKS.slice(1).filter(([field]) => !isPublic || !/Score$/.test(field)).forEach(([field, name]) => {
+    LINKS.slice(1).filter(([field]) => (!hide || !/Score$/.test(field)) && !(isUser && field === 'favoriteScore')).forEach(([field, name]) => {
       let found = links(p[field]);
       const old = field.startsWith('store');
       if (old) found = found.filter(u => !sorted.includes(u)); // already sorted: do not show twice
@@ -606,6 +611,7 @@
     if (p.details || p.size) box.append(el('span', [p.details && 'Part of: ' + p.details, p.size && 'Size: ' + p.size].filter(Boolean).join(' · ')));
     // same title more than once: show what sets the versions apart
     if (twin) box.append(el('span', 'Publisher: ' + (p.publisher || NONE) + ' · Key: ' + (p.key || NONE)));
+    if (isUser && p.mine) box.append(el('span', '✓ In your library', 'why'));
     if (note) box.append(el('span', note, 'why'));
     box.addEventListener('click', () => openPiece(p));
     return box;
@@ -617,7 +623,8 @@
     return f;
   }
 
-  const run = (f, query, choir) => pieces.map(p => ({ p, check: judge(p, query, f, choir) }));
+  const inView = () => mineOnly ? pieces.filter(p => p.mine) : pieces;
+  const run = (f, query, choir) => inView().map(p => ({ p, check: judge(p, query, f, choir) }));
   const count = list => list.filter(x => x.check.result === 'fits').length;
 
   function clearAll() {
@@ -654,7 +661,7 @@
     $('choirButton').setAttribute('aria-pressed', choirOn);
     $('choirButton').textContent = choirOn ? 'My choir ✓' : 'My choir';
 
-    $('status').textContent = found.length + ' of ' + pieces.length + ' pieces';
+    $('status').textContent = found.length + ' of ' + inView().length + ' pieces';
     $('extra').replaceChildren();
     if (unknown.length) {
       const missing = [...new Set(unknown.flatMap(x => x.check.missing))].join(', ');
@@ -673,6 +680,7 @@
       const best = tries.sort((a, b) => b[0] - a[0])[0];
       $('results').append(el('p', best && best[0] ? 'No matches. Removing ' + best[1] + ' would show ' + best[0] + '.' : 'No matches. Try Clear all.'));
     }
+    if (mineOnly && !inView().length) $('results').replaceChildren(el('p', 'Your library is empty. Open a piece in Browse and tap Add to my library.'));
     drawPiece(); // keeps the open piece up to date after an edit
   }
 
@@ -1133,19 +1141,93 @@
   $('sourceSave').addEventListener('click', saveSource);
 </script>
 <script>
+  // ===== A user's own library =====
+  function applyMine(p, entry) {
+    p.mine = entry || null;
+    const e = entry || {};
+    Object.assign(p, { library: e.copies || '', link: e.link || '', recentScore: e.annotated || '', tags: e.tags || '', remarks: e.remarks || '' });
+  }
+  const myTags = list => [...new Set(list.flatMap(p => splitList(p.tags)))].sort();
+
+  function startUser() {
+    isUser = true;
+    mineOnly = false;
+    const fetchAll = Api.getCatalogue;
+    Api.getCatalogue = () => fetchAll().then(data => {
+      data.pieces.forEach(p => applyMine(p, data.mine[p.ref]));
+      data.lists.tags = myTags(data.pieces);
+      return data;
+    });
+    // both tabs use the data already loaded
+    setMode = browse => { mineOnly = !browse; openRow = null; show(); };
+    $('add').hidden = true;
+    $('sourceAdd').hidden = true;
+    $('tabPublic').textContent = 'Browse';
+    $('tabFinder').setAttribute('aria-current', 'false');
+    $('tabPublic').setAttribute('aria-current', 'true');
+  }
+
+  function mineForm(p) {
+    const box = el('details', '', 'part'), e = p.mine || {}, inputs = {};
+    box.append(el('summary', p.mine ? 'Edit my copy' : '+ Add to my library'));
+    const set = el('fieldset');
+    set.append(el('legend', 'Copies I have'));
+    const ticks = LIBRARY.map(name => {
+      const line = tick(name, name);
+      line.firstChild.checked = splitList(e.copies).includes(name);
+      set.append(line);
+      return line.firstChild;
+    });
+    box.append(set);
+    [['link', 'Link to my copy'], ['annotated', 'Link to my annotated score'], ['tags', 'My tags, separated by commas'], ['remarks', 'My remarks']].forEach(([key, label]) => {
+      const wrap = el('label', label, 'field');
+      inputs[key] = el('input');
+      inputs[key].value = e[key] || '';
+      wrap.append(inputs[key]);
+      box.append(wrap);
+    });
+    const message = el('p');
+    message.setAttribute('role', 'status');
+    const done = entry => {
+      applyMine(p, entry);
+      lists.tags = myTags(pieces);
+      refreshFilters();
+      show();
+    };
+    const send = job => {
+      message.textContent = 'Saving…';
+      box.querySelectorAll('button').forEach(b => b.disabled = true);
+      job().then(done).catch(error => {
+        message.textContent = 'Not saved: ' + error.message;
+        box.querySelectorAll('button').forEach(b => b.disabled = false);
+      });
+    };
+    const save = act('Save', () => {
+      const entry = { ref: p.ref, copies: ticks.filter(t => t.checked).map(t => t.value).join(', ') };
+      Object.keys(inputs).forEach(k => entry[k] = inputs[k].value.trim());
+      send(() => Api.saveMine(entry));
+    });
+    save.className = 'primary';
+    box.append(save);
+    if (p.mine) {
+      const remove = act('Remove from my library', () => {
+        if (remove.textContent === 'Remove from my library') remove.textContent = 'Tap again to remove';
+        else send(() => Api.removeMine(p.ref));
+      });
+      box.append(remove);
+    }
+    box.append(message);
+    return box;
+  }
+</script>
+<script>
   // Nothing loads until the server has confirmed who you are
   let credential = '';
   function enter(user) {
     $('gate').hidden = true;
     $('app').hidden = false;
     $('who').textContent = user.name;
-    if (user.role !== 'owner') {
-      isPublic = true;
-      ['tabFinder', 'add', 'sourceAdd'].forEach(id => $(id).hidden = true);
-      $('tabPublic').textContent = 'Browse';
-      $('tabPublic').setAttribute('aria-current', 'true');
-      document.head.insertAdjacentHTML('beforeend', '<style>#tag { display: none }</style>');
-    }
+    if (user.role !== 'owner') startUser();
     load();
   }
   function signIn(accepted) {
