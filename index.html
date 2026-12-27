@@ -186,7 +186,7 @@
     getCatalogue: () => call('getCatalogue'), getPublicCatalogue: () => call('getPublicCatalogue'),
     savePiece: request => call('savePiece', request), getSources: () => call('getSources'), addSource: request => call('addSource', request),
     saveMine: entry => call('saveMine', entry), removeMine: ref => call('removeMine', ref),
-    submitPiece: (values, ok) => call('submitPiece', values, ok), mySubmissions: () => call('mySubmissions'),
+    submitPiece: (values, pdf, ok) => call('submitPiece', values, pdf, ok), mySubmissions: () => call('mySubmissions'),
     listSubmissions: () => call('listSubmissions'), decideSubmission: request => call('decideSubmission', request)
   };
 </script>
@@ -1055,6 +1055,7 @@
   function showPage(page) {
     $('editor').hidden = true;
     $('subs').hidden = page !== 'subs';
+    if (page !== 'subs') $('subs').replaceChildren();
     $('tabSubs').setAttribute('aria-current', page === 'subs');
     $('finder').hidden = page === 'sources';
     $('sources').hidden = page !== 'sources';
@@ -1229,24 +1230,70 @@
 </script>
 <script>
   // ===== Submit a piece (users) and review submissions (owner) =====
-  const SUB_FORM = [['title', 'Title (required)'], ['composer', 'Composer (required), as SURNAME, Given'], ['divisi', 'Voicing (required), such as SATB'],
-    ['linkType', 'Kind of link (required)'], ['link', 'Link to the piece (required)'], ['arranger', 'Arranger'], ['publisher', 'Publisher'],
-    ['year', 'Year published'], ['key', 'Starting key'], ['note', 'Note to the approver']];
-  const LINK_TYPES = [['Buy a physical copy', 'physical'], ['Buy a digital copy', 'digital'], ['Free copy (CPDL or IMSLP)', 'free']];
+  // the same fields as your own form, without the personal ones
+  const PERSONAL = ['link', 'recentScore', 'favoriteScore', 'library', 'remarks', 'tags', 'collection'];
+  const SUB_LABELS = { title: 'Title (required)', composer: 'Composer (required), as SURNAME, Given', divisi: 'Voicing (required), such as SATB',
+    buyPhysical: 'Buy physical copy (link)', buyDigital: 'Buy digital copy (link)', store1: 'Free copy (CPDL or IMSLP link)' };
 
   function subForm(start) {
-    const box = el('div'), inputs = {};
-    SUB_FORM.forEach(([key, label]) => {
-      const wrap = el('label', label, 'field');
-      const input = el(key === 'linkType' || key === 'key' ? 'select' : 'input');
-      if (key === 'linkType') LINK_TYPES.forEach(([text, value]) => input.add(new Option(text, value)));
-      if (key === 'key') ['', ...KEYS].forEach(k => input.add(new Option(k || 'Not known', k)));
-      if (start && start[key]) input.value = start[key];
-      inputs[key] = input;
-      wrap.append(input);
-      box.append(wrap);
+    const box = el('div'), inputs = {}, before = key => String((start && start[key]) || '');
+    const sections = SECTIONS.map(([heading, fields]) => [heading === 'Links' ? 'Links (at least one required)' : heading === 'Your library and notes' ? 'Note to the approver' : heading,
+      heading === 'Your library and notes' ? [['note', 'Anything the approver should know']] : fields.filter(f => !PERSONAL.includes(f[0]) && f[0] !== 'store2')]);
+    sections.forEach(([heading, fields], index) => {
+      const part = el('details', '', 'part');
+      part.open = index === 0 || heading.startsWith('Links');
+      part.append(el('summary', heading));
+      box.append(part);
+      if (heading.startsWith('Voice ranges')) {
+        Object.keys(PARTS).forEach(p => part.append(rangeRow(p, before, inputs, {})));
+        return;
+      }
+      fields.forEach(([key, label, kind]) => {
+        const name = SUB_LABELS[key] || label;
+        if (kind && kind.startsWith('multi:')) {
+          const set = el('fieldset');
+          set.append(el('legend', name));
+          const ticks = lists[kind.slice(6)].map(item => {
+            const line = tick(item, item);
+            line.firstChild.checked = splitList(before(key)).includes(item);
+            set.append(line);
+            return line.firstChild;
+          });
+          inputs[key] = () => ticks.filter(t => t.checked).map(t => t.value).join(', ');
+          part.append(set);
+          return;
+        }
+        const wrap = el('label', name, 'field');
+        const choices = { key: KEYS, stars: LEVELS, type: TYPES, size: SIZES }[kind];
+        const input = el(choices ? 'select' : 'input');
+        if (choices) ['', ...choices].forEach(c => input.add(new Option(c ? (kind === 'stars' ? stars(c) : c) : 'Not known', c)));
+        input.value = before(key);
+        inputs[key] = () => input.value.trim();
+        wrap.append(input);
+        part.append(wrap);
+      });
     });
-    return { box, read: () => Object.fromEntries(Object.entries(inputs).map(([k, i]) => [k, i.value.trim()])) };
+    return { box, read: () => Object.fromEntries(Object.entries(inputs).map(([k, read]) => [k, read()])) };
+  }
+
+  function pdfPicker() {
+    const box = el('div'), file = el('input'), allowed = tick('I am allowed to share this file with the approver (my own work, public domain, or I have permission).', 'yes');
+    file.type = 'file';
+    file.accept = 'application/pdf';
+    const label = el('label', 'PDF for checking (optional, up to 5 MB). Only the approver sees it, and it is deleted after the decision.', 'field');
+    label.append(file);
+    box.append(label, allowed);
+    const read = () => new Promise((resolve, reject) => {
+      const chosen = file.files[0];
+      if (!chosen) return resolve(null);
+      if (!allowed.firstChild.checked) return reject(new Error('Tick the box to confirm you may share the PDF.'));
+      if (chosen.size > 5 * 1024 * 1024) return reject(new Error('The PDF must be under 5 MB.'));
+      const reader = new FileReader();
+      reader.onload = () => resolve({ data: reader.result.split(',')[1] });
+      reader.onerror = () => reject(new Error('The file could not be read.'));
+      reader.readAsDataURL(chosen);
+    });
+    return { box, read };
   }
 
   // runs one server call, showing errors or likely duplicates without losing what was typed
@@ -1276,22 +1323,20 @@
   function drawSubmit(list, notice) {
     const form = subForm(), message = el('div');
     message.setAttribute('role', 'status');
-    const send = confirmed => run_(button, message, () => Api.submitPiece(form.read(), confirmed), () => send(true),
+    const pdf = pdfPicker();
+    const send = confirmed => run_(button, message, () => pdf.read().then(file => Api.submitPiece(form.read(), file, confirmed)), () => send(true),
       () => Api.mySubmissions().then(next => drawSubmit(next, '✓ Sent for approval.')));
     const button = act('Send for approval', () => send(false));
     button.className = 'primary';
     const mine = list.slice().reverse().map(s => el('p', s.title + ' · ' + s.status + (s.ref ? ' · ' + s.ref : '') + (s.reason ? ' · ' + s.reason : '')));
     $('subs').replaceChildren(el('h2', 'Submit a piece'), el('p', notice || 'Share a piece that is not in the database yet.'),
-      form.box, button, message, el('h3', 'My submissions'), ...(mine.length ? mine : [el('p', 'None yet.')]));
+      form.box, pdf.box, button, message, el('h3', 'My submissions'), ...(mine.length ? mine : [el('p', 'None yet.')]));
   }
 
   function drawReview(list, notice) {
     const cards = list.map(s => {
       const card = el('details', '', 'part'), form = subForm(s), message = el('div'), reason = el('input');
       card.append(el('summary', s.title + ' · ' + s.composer), el('p', 'From ' + s.email + ' on ' + s.submitted, 'meta'));
-      const link = el('a', 'Open the link');
-      link.href = s.link;
-      link.rel = 'noopener';
       reason.setAttribute('aria-label', 'Reason for rejecting');
       reason.placeholder = 'Reason, needed to reject';
       const decide = (button, approve, confirmed) => run_(button, message,
@@ -1303,7 +1348,13 @@
         }));
       const yes = act('Approve', () => decide(yes, true, false)), no = act('Reject', () => decide(no, false, false));
       yes.className = 'primary';
-      card.append(link, form.box, yes, reason, no, message);
+      if (s.fileId) {
+        const file = el('a', 'Open the PDF', 'button');
+        file.href = 'https://drive.google.com/file/d/' + encodeURIComponent(s.fileId) + '/view';
+        file.rel = 'noopener';
+        card.append(file);
+      }
+      card.append(form.box, yes, reason, no, message);
       return card;
     });
     $('subs').replaceChildren(el('h2', 'Waiting for approval (' + list.length + ')'), el('p', notice || ''), ...cards);
