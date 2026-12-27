@@ -1,702 +1,1420 @@
-// ===== Sign-in, roles and the only door into the server =====
-var CLIENT_ID = '411703013275-860krd30pi5g5pttdtkpg88c9iua13aq.apps.googleusercontent.com';
-var OWNER_EMAIL = 'aadricjancayanan@gmail.com';
-var CURRENT_EMAIL = '';
-
-// What each role may ask for. Anything not listed is refused.
-var ALLOWED = {
-  owner: ['getCatalogue', 'getPublicCatalogue', 'savePiece', 'getSources', 'addSource', 'listSubmissions', 'decideSubmission', 'getSubmissionPdf'],
-  user: ['getCatalogue', 'getPublicCatalogue', 'getSources', 'saveMine', 'removeMine', 'submitPiece', 'mySubmissions']
-};
-
-function doGet() { return ContentService.createTextOutput('The JubiGlee server is running.'); }
-
-function doPost(e) {
-  var answer;
-  try {
-    var request = JSON.parse(e.postData.contents);
-    answer = { ok: true, result: handle_(request) };
-  } catch (error) {
-    answer = { ok: false, error: error.message };
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <base target="_blank">
+<script src="config.js"></script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>JubiGlee Repertoire</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap">
+<style>
+  :root { --bg: #eef4f1; --card: #fff; --ink: #10231d; --muted: #43534d; --accent: #0b6b55; --line: #5f736b; }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.45 'Atkinson Hyperlegible', Verdana, sans-serif; }
+  main { max-width: 1280px; margin: auto; padding: 16px 16px 96px; }
+  h1 { font-size: 24px; margin: 0; }
+  h2 { font-size: 20px; }
+  header { display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+  input, select, button { font: inherit; color: var(--ink); background: var(--card); border: 1.5px solid var(--line); border-radius: 12px; min-height: 44px; padding: 8px 12px; max-width: 100%; }
+  button { font-weight: bold; cursor: pointer; }
+  .primary, button[aria-pressed="true"], nav button[aria-current="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+  :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  a { color: var(--accent); }
+  #q { width: 100%; }
+  dialog { color: var(--ink); background: var(--card); border: 1.5px solid var(--line); border-radius: 16px 16px 0 0; width: 100%; max-width: 520px; max-height: 85vh; margin: auto auto 0; overflow: auto; }
+  dialog::backdrop { background: rgba(16, 35, 29, .5); }
+  dialog button { margin: 8px 8px 0 0; }
+  #filters label, #moreFilters label, .field { display: block; margin: 10px 0; }
+  #panel select, .field input, .field select { display: block; width: 100%; }
+  summary { cursor: pointer; min-height: 44px; padding: 10px 0; }
+  #chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+  .card { display: block; width: 100%; text-align: left; font-weight: normal; border-radius: 16px; padding: 12px 14px; margin-bottom: 10px; }
+  .card[aria-current="true"] { border: 3px solid var(--accent); }
+  .card span { display: block; font-size: 15px; }
+  .card .title { display: block; font-size: 18px; font-weight: bold; }
+  .meta { color: var(--muted); }
+  .why { color: var(--accent); }
+  dl { display: grid; grid-template-columns: 8em 1fr; gap: 6px 12px; margin: 0; }
+  #piece { background: var(--card); border: 1.5px solid var(--line); border-radius: 16px; padding: 14px; margin-top: 12px; overflow-wrap: anywhere; }
+  #piece h2 { margin: 12px 0 0; font-size: 24px; }
+  #piece h3 { font-size: 17px; border-top: 1px solid var(--line); padding-top: 12px; margin: 16px 0 8px; }
+  .versions { border: 1.5px solid var(--line); border-radius: 12px; padding: 10px; }
+  .versions button { display: block; width: 100%; text-align: left; font-weight: normal; margin-top: 8px; }
+  .actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
+  .button { display: inline-flex; align-items: center; min-height: 44px; padding: 8px 14px; border: 1.5px solid var(--line); border-radius: 12px; font-weight: bold; text-decoration: none; background: var(--card); }
+  a.button.primary { color: #fff; background: var(--accent); }
+  @media (max-width: 1099px) {
+    #finder.viewing > #q, #finder.viewing .bar, #finder.viewing .columns > :not(#piece) { display: none !important; }
+    #finder.viewing .columns { display: block; }
   }
-  return ContentService.createTextOutput(JSON.stringify(answer)).setMimeType(ContentService.MimeType.JSON);
-}
-
-function handle_(request) {
-  if (request.action === 'signIn') return signIn_(request.args[0], request.args[1]);
-  var email = request.session && CacheService.getScriptCache().get(String(request.session));
-  var user = email && findUser_(email);
-  if (!user) return { expired: true };
-  CURRENT_EMAIL = email;
-  if (request.action === 'signOut') {
-    CacheService.getScriptCache().remove(String(request.session));
-    return null;
+  dt { font-weight: bold; }
+  dd { margin: 0; overflow-wrap: anywhere; white-space: pre-line; }
+  .range { border-bottom: 1px solid var(--line); padding: 6px 0; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; }
+  .controls { width: 100%; }
+  .dual { position: relative; height: 44px; }
+  .dual::before { content: ''; position: absolute; left: 0; right: 0; top: 19px; height: 6px; border-radius: 3px; background: var(--line); }
+  .dual input { position: absolute; left: 0; top: 0; width: 100%; height: 44px; margin: 0; padding: 0; border: 0; background: none; -webkit-appearance: none; appearance: none; pointer-events: none; }
+  .dual input::-webkit-slider-thumb { -webkit-appearance: none; pointer-events: auto; width: 30px; height: 30px; border-radius: 50%; background: var(--accent); border: 3px solid #fff; box-shadow: 0 0 0 1px var(--ink); cursor: grab; }
+  .dual input::-moz-range-thumb { pointer-events: auto; width: 24px; height: 24px; border-radius: 50%; background: var(--accent); border: 3px solid #fff; cursor: grab; }
+  .dual input:disabled { opacity: .35; }
+  .dual input:focus-visible { outline: none; }
+  .dual input:focus-visible::-webkit-slider-thumb { outline: 3px solid var(--ink); outline-offset: 2px; }
+  .dual input:focus-visible::-moz-range-thumb { outline: 3px solid var(--ink); outline-offset: 2px; }
+  .steps { display: flex; justify-content: space-between; font-size: 14px; }
+  .steps button { min-width: 44px; margin: 0 0 0 4px; }
+  .options { max-height: 220px; overflow: auto; }
+  .options .tick { display: block; }
+  .group input[type="search"] { width: 100%; }
+  input[type="checkbox"] { width: 20px; height: 20px; min-height: 0; vertical-align: middle; accent-color: var(--accent); }
+  .tick { display: inline-block; padding: 10px 14px 10px 0; }
+  fieldset { margin: 10px 0; border: 1.5px solid var(--line); border-radius: 12px; }
+  #editor { max-width: 640px; margin: auto; }
+  #editor button { margin: 4px 8px 4px 0; }
+  .part { background: var(--card); border: 1.5px solid var(--line); border-radius: 16px; padding: 0 14px; margin: 10px 0; }
+  .part summary { font-weight: bold; }
+  .field input, .field select { margin-top: 4px; }
+  .error { display: block; color: #9b1c1c; font-weight: bold; }
+  .error:empty { display: none; }
+  [aria-invalid="true"] { border: 3px solid #9b1c1c; }
+  #sources { max-width: 640px; margin: auto; }
+  #sourceFind { width: 100%; }
+  #sources ul { list-style: none; padding: 0; margin: 0; }
+  #sources li a { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; align-items: center; min-height: 44px; padding: 10px 14px; margin-bottom: 6px; background: var(--card); border: 1.5px solid var(--line); border-radius: 12px; overflow-wrap: anywhere; }
+  .bar { position: fixed; left: 0; right: 0; bottom: 0; display: flex; gap: 8px; padding: 10px 16px; background: var(--card); border-top: 1.5px solid var(--line); }
+  .bar button { flex: 1; }
+  @media (min-width: 900px) {
+    .columns { display: grid; grid-template-columns: 260px 1fr; gap: 20px; align-items: start; }
+    #panel { position: static; display: block; margin: 12px 0 0; border-radius: 16px; max-height: none; }
+    .bar { position: static; border: 0; background: none; padding: 0; margin-top: 12px; }
+    .bar #openPanel, .phone { display: none; }
+    #finder { display: flex; flex-direction: column; }
+    #q { order: -2; }
+    .bar { order: -1; margin-bottom: 0; }
+    .bar button { flex: 0 0 auto; }
+    main { padding-bottom: 24px; }
   }
-  if (request.action === 'me') return { name: user.name, role: user.role };
-  if (ALLOWED[user.role].indexOf(request.action) === -1) throw new Error('You are not allowed to do that.');
-  // the server decides what a user receives, whatever the page asks for
-  if (request.action === 'getCatalogue') {
-    if (user.role === 'owner') return getCatalogue();
-    var data = getPublicCatalogue();
-    data.mine = myLibrary_();
-    return data;
+  @media (min-width: 1100px) {
+    #finder.viewing .columns { grid-template-columns: 240px 1fr 1.2fr; }
+    #piece { position: sticky; top: 8px; max-height: calc(100vh - 16px); overflow: auto; }
   }
-  var actions = { getPublicCatalogue: getPublicCatalogue, savePiece: savePiece, getSources: getSources, addSource: addSource, saveMine: saveMine, removeMine: removeMine,
-    submitPiece: submitPiece, mySubmissions: mySubmissions, listSubmissions: listSubmissions, decideSubmission: decideSubmission, getSubmissionPdf: getSubmissionPdf };
-  return actions[request.action].apply(null, request.args || []);
-}
+</style>
 
-// Full check of a Google sign-in: the signature is verified against Google's public keys
-function hex_(bytes) {
-  return bytes.map(function (b) { return ('0' + ((b + 256) % 256).toString(16)).slice(-2); }).join('');
-}
+</head>
+<body>
+  <section id="gate" style="max-width:480px;margin:auto;padding:16px">
+    <h1>JubiGlee</h1>
+    <p>Sign in to browse the choral repertoire.</p>
+    <div id="button"></div>
+    <div id="notice" hidden>
+      <p><b>Privacy notice.</b> JubiGlee stores your name, your email, what you save in your library and the pieces you submit. It uses them only to run this site. The site owner can see all of it; other users cannot see your library. To have your account and data deleted, ask the person who invited you. If you are under 18, ask a parent or teacher before joining.</p>
+      <p><label><input type="checkbox" id="agree"> I agree</label></p>
+      <p><button id="join" type="button" class="primary">Create my account</button></p>
+    </div>
+    <p id="gateMessage" role="status"></p>
+  </section>
+  <main id="app" hidden>
+    <header>
+      <h1>JubiGlee</h1>
+      <nav>
+        <button id="tabFinder" type="button" aria-current="true">My Library</button>
+        <button id="tabPublic" type="button">Public search</button>
+        <button id="tabSources" type="button">Repertoire Finder</button>
+        <button id="tabSubs" type="button">Submissions</button>
+      </nav>
+      <span class="meta"><span id="who"></span> <button id="signOut" type="button">Sign out</button></span>
+    </header>
+    <section id="sources" hidden>
+      <h2>Find new music</h2>
+      <input type="search" id="sourceFind" placeholder="Find a composer or publisher" aria-label="Find a composer or publisher">
+      <div id="sourceLists"></div>
+      <details class="part" id="sourceAdd">
+        <summary>+ Add a composer or publisher</summary>
+        <label class="field">Type <select id="sourceKind"><option value="composer">Composer</option><option value="publisher">Publisher</option></select></label>
+        <label class="field">Name (required) <input id="sourceName" aria-describedby="e_sourceName" required><span class="error" id="e_sourceName"></span></label>
+        <label class="field">Web link (required), starting with https:// <input id="sourceLink" inputmode="url" aria-describedby="e_sourceLink" required><span class="error" id="e_sourceLink"></span></label>
+        <p id="sourceMessage" role="status"></p>
+        <p><button id="sourceSave" type="button" class="primary">Add to the list</button></p>
+      </details>
+    </section>
+    <section id="subs" hidden style="max-width:640px;margin:auto"></section>
+    <section id="editor" hidden></section>
+    <div id="finder">
+      <p id="publicNote" class="meta" hidden>Public preview: your personal details are left out.</p>
+      <input type="search" id="q" placeholder="Title, composer or theme" aria-label="Search by title, composer, theme or reference number">
+      <div class="columns">
+        <dialog id="panel" aria-label="Filters">
+          <h2>Filters</h2>
+          <button id="changeChoir" type="button">Set my choir’s ranges</button>
+          <div id="filters"></div>
+          <details><summary>More filters</summary><div id="moreFilters"></div></details>
+          <button id="closePanel" type="button" class="primary phone">Show results</button>
+        </dialog>
+        <div>
+          <div id="chips"></div>
+          <p id="status" role="status">Loading your pieces…</p>
+          <div id="extra"></div>
+          <div id="results"></div>
+        </div>
+        <section id="piece" aria-label="Piece details" hidden></section>
+      </div>
+      <div class="bar">
+        <button id="choirButton" type="button" class="primary" aria-pressed="false">My choir</button>
+        <button id="openPanel" type="button">Filters</button>
+        <button id="add" type="button">+ Add piece</button>
+      </div>
+    </div>
+    <dialog id="choirDialog" aria-label="My choir">
+      <h2>My choir</h2>
+      <p>Tick each section you have. Drag the two handles, or tap − and +, to set its comfortable lowest and highest notes. C4 is middle C; a higher number is a higher octave.</p>
+      <div id="ranges"></div>
+      <p id="choirError" role="alert"></p>
+      <button id="saveChoir" type="button" class="primary">Save and show pieces</button>
+      <button id="closeChoir" type="button">Cancel</button>
+    </dialog>
+  </main>
+  <script>
+  // CLIENT_ID and SERVER come from config.js
+  let session = sessionStorage.getItem('session') || '';
+  const call = (action, ...args) => fetch(SERVER, { method: 'POST', body: JSON.stringify({ action, session, args }) })
+    .then(reply => reply.json()).then(data => {
+      if (!data.ok) throw new Error(data.error);
+      if (data.result && data.result.expired) { sessionStorage.removeItem('session'); location.reload(); throw new Error('Please sign in again.'); }
+      return data.result;
+    });
+  const Api = {
+    getCatalogue: () => call('getCatalogue'), getPublicCatalogue: () => call('getPublicCatalogue'),
+    savePiece: request => call('savePiece', request), getSources: () => call('getSources'), addSource: request => call('addSource', request),
+    saveMine: entry => call('saveMine', entry), removeMine: ref => call('removeMine', ref),
+    submitPiece: (values, pdf, ok) => call('submitPiece', values, pdf, ok), mySubmissions: () => call('mySubmissions'),
+    listSubmissions: () => call('listSubmissions'), decideSubmission: request => call('decideSubmission', request), getSubmissionPdf: id => call('getSubmissionPdf', id)
+  };
+</script>
+  <script>
+  // Rules for matching pieces. No screen code here.
+  const splitList = text => String(text || '').split(',').map(s => s.trim()).filter(Boolean);
 
-function decode_(part) {
-  while (part.length % 4) part += '=';
-  return Utilities.base64DecodeWebSafe(part);
-}
+  // lower case, without accents, so "esenvalds" finds "Ešenvalds"
+  const plain = text => String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
-function googleKey_(id) {
-  var cache = CacheService.getScriptCache(), text = cache.get('googleKeys');
-  var find = function (t) { return t && JSON.parse(t).keys.filter(function (k) { return k.kid === id; })[0]; };
-  if (!find(text)) {
-    text = UrlFetchApp.fetch('https://www.googleapis.com/oauth2/v3/certs').getContentText();
-    cache.put('googleKeys', text, 3600);
+  // "3'30" or "3:30" becomes 210 seconds. Blank or unreadable becomes null.
+  function seconds(duration) {
+    const m = /^\s*(\d+)\s*['’:]\s*(\d{1,2})?/.exec(duration || '');
+    return m ? Number(m[1]) * 60 + Number(m[2] || 0) : null;
   }
-  return find(text);
-}
 
-function modPow_(base, power, mod) {
-  var result = BigInt(1), two = BigInt(2), zero = BigInt(0);
-  while (power > zero) {
-    if (power % two !== zero) result = result * base % mod;
-    base = base * base % mod;
-    power = power / two;
+  const composers = p => [p.composer, p.composer2, p.arranger, p.arranger2].filter(Boolean);
+
+  // Each filter is a list of choices. Any one choice is enough inside a filter;
+  // different filters must all match. "allThemes" requires every chosen theme.
+  function matches(p, query, f) {
+    const haystack = plain([p.ref, p.title, p.collection, p.details, p.textSource,
+      p.themes, p.purpose, p.tags].concat(composers(p)).join(' '));
+    const any = (values, chosen) => !chosen.length || values.some(v => chosen.includes(v));
+    const themes = splitList(p.themes);
+    const length = seconds(p.duration);
+    return plain(query).split(/\s+/).every(word => haystack.includes(word))
+      && any(composers(p), f.composer)
+      && (f.allThemes ? f.theme.every(t => themes.includes(t)) : any(themes, f.theme))
+      && any(splitList(p.purpose), f.purpose) && any(splitList(p.language), f.language)
+      && any(splitList(p.tags), f.tag) && any([p.voicing], f.voicing)
+      && any([p.workType], f.workType) && any([p.size], f.size)
+      && any([p.difficulty], f.difficulty) && any([p.accompaniment], f.instrument)
+      && (!f.maxMinutes || (length !== null && length <= f.maxMinutes * 60));
   }
-  return result;
-}
 
-function verify_(token) {
-  try {
-    var parts = String(token).split('.');
-    var read = function (p) { return JSON.parse(Utilities.newBlob(decode_(p)).getDataAsString()); };
-    var head = read(parts[0]), who = read(parts[1]);
-    var key = parts.length === 3 && head.alg === 'RS256' && googleKey_(head.kid);
-    var number = function (p) { return BigInt('0x' + hex_(decode_(p))); };
-    var n = number(key.n), signature = number(parts[2]);
-    var size = hex_(decode_(key.n)).length;
-    var signed = modPow_(signature, number(key.e), n).toString(16);
-    while (signed.length < size) signed = '0' + signed;
-    var digest = hex_(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, parts[0] + '.' + parts[1]));
-    var expected = '0001' + 'f'.repeat(size - 108) + '003031300d060960864801650304020105000420' + digest;
-    if (signature >= n || signed !== expected) throw new Error('signature');
-    if (who.aud !== CLIENT_ID || ['accounts.google.com', 'https://accounts.google.com'].indexOf(who.iss) === -1 ||
-        Number(who.exp) * 1000 < Date.now() || who.email_verified !== true) throw new Error('details');
-    return { email: who.email.toLowerCase(), name: who.name || who.email };
-  } catch (error) {
-    throw new Error('That sign-in could not be confirmed.');
+  // Difficulty is stored as 1 to 5. Older entries written as stars are read too.
+  function level(value) {
+    const text = String(value || '').trim();
+    const m = /([1-5])\s*\/\s*5/.exec(text) || /^([1-5])$/.exec(text);
+    if (m) return m[1];
+    const count = (text.match(/★/g) || []).length;
+    return count >= 1 && count <= 5 ? String(count) : text;
   }
-}
+  const stars = n => /^[1-5]$/.test(n) ? '★'.repeat(n) + '☆'.repeat(5 - n) + ' ' + n + '/5' : (n || '');
+  const LEVELS = ['1', '2', '3', '4', '5'];
+  const STAR_NAMES = Object.fromEntries(LEVELS.map(n => [n, stars(n)]));
 
-function usersTab_() {
-  var book = SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID);
-  var tab = book.getSheetByName('Users');
-  if (!tab) {
-    tab = book.insertSheet('Users');
-    tab.appendRow(['Email', 'Name', 'Joined', 'Accepted privacy notice']);
+  // tidy the pieces as they arrive, sorted by title
+  const prepare = list => list.map(p => Object.assign(p, { difficulty: level(p.difficulty) }))
+    .sort((a, b) => a.title.localeCompare(b.title));
+
+  const TYPES = ['Single piece', 'Part of a set or book', 'From a show or musical', 'Complete multi-movement work'];
+  const SIZES = ['Short', 'Medium', 'Large'];
+  const LIBRARY = ['Paper', 'Booklet', 'Complete book', 'Digital copy'];
+  const links = value => String(value || '').split(/\s+/).filter(u => /^https?:/i.test(u));
+
+  // ---- Voice ranges ----
+  // Note to number, so F#3 and Gb3 are equal and comparisons are correct
+  function noteNumber(text) {
+    const m = /^\s*([A-G])\s*([#♯b♭]?)\s*(\d)\s*$/i.exec(text || '');
+    if (!m) return null;
+    const step = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 }[m[1].toUpperCase()];
+    const accidental = m[2] === '' ? 0 : (m[2] === '#' || m[2] === '♯') ? 1 : -1;
+    return (Number(m[3]) + 1) * 12 + step + accidental;
   }
-  return tab;
-}
 
-// The owner is named above; everyone else in the Users tab is an ordinary user
-function findUser_(email) {
-  var tab = usersTab_();
-  var rows = tab.getRange(1, 1, tab.getLastRow(), 2).getDisplayValues();
-  for (var i = 1; i < rows.length; i++) {
-    if (rows[i][0].toLowerCase() === email) return { name: rows[i][1], role: email === OWNER_EMAIL ? 'owner' : 'user' };
-  }
-  return null;
-}
+  const PARTS = { S: ['Soprano', 'sLow', 'sHigh'], A: ['Alto', 'aLow', 'aHigh'],
+    T: ['Tenor', 'tLow', 'tHigh'], B: ['Bass', 'bLow', 'bHigh'] };
 
-function signIn_(token, accepted) {
-  var who = verify_(token);
-  var lock = LockService.getScriptLock();
-  lock.waitLock(20000);
-  try {
-    if (!findUser_(who.email)) {
-      if (!accepted) return { needsAccept: true, name: who.name };
-      usersTab_().appendRow([who.email, "'" + who.name, new Date(), 'Yes']);
+  // choir looks like { S: [low, high], B: [low, high] }. Returns fits, no, or unknown.
+  function rangeCheck(p, choir) {
+    const sections = Object.keys(choir);
+    if (!sections.length) return { result: 'fits' };
+    const range = part => [noteNumber(p[PARTS[part][1]]), noteNumber(p[PARTS[part][2]])];
+    const inside = (piece, mine, shift) => piece[0] + shift >= mine[0] && piece[1] + shift <= mine[1];
+
+    if (p.voicing === 'V') { // any one section may sing it; men an octave lower
+      const line = range('S');
+      if (line.includes(null)) return { result: 'unknown' };
+      const singers = sections.filter(s => inside(line, choir[s], 'TB'.includes(s) ? -12 : 0));
+      return { result: singers.length ? 'fits' : 'no', singers: singers.map(s => PARTS[s][0]) };
     }
-  } finally {
-    lock.releaseLock();
-  }
-  var session = Utilities.getUuid();
-  CacheService.getScriptCache().put(session, who.email, 21600); // six hours
-  var user = findUser_(who.email);
-  return { session: session, name: user.name, role: user.role };
-}
 
-// Settings. If the sheet moves or a column changes, edit this file only.
-var CONFIG = {
-  SPREADSHEET_ID: '1CFFOm137-qW59TBW3-XJ-mcqE29lPOj4kxfmzlN0mWI', // JubiGlee TEST, in your Gmail
-  DATABASE_TAB: 'Music Database',
-  REFERENCE_TAB: 'Reference',
-  FIRST_DATA_ROW: 4, // rows 1 to 3 are headings
-
-  // [name used in the code, column letter, words its heading must contain]
-  COLUMNS: [
-    ['link', 'A', 'link'], ['permission', 'B', 'permission'],
-    ['store1', 'C', 'online store'], ['store2', 'D', 'online store'],
-    ['recentScore', 'E', 'recent'], ['favoriteScore', 'F', 'favorite'],
-    ['ref', 'G', 'reference no'], ['difficulty', 'H', 'difficulty'],
-    ['title', 'I', 'title'], ['collection', 'J', 'collection'], ['details', 'K', 'part of'],
-    ['composer', 'L', 'composer'], ['composer2', 'M', ''],
-    ['arranger', 'N', 'arranger'], ['arranger2', 'O', ''],
-    ['duration', 'P', 'duration'], ['publisher', 'Q', 'publisher'], ['year', 'R', 'year'],
-    ['solis', 'S', 'solis'], ['hasSolo', 'T', ''], ['voicing', 'U', ''], ['divisi', 'V', 'ensemble'],
-    ['sLow', 'W', 's lowest'], ['sHigh', 'X', 's highest'],
-    ['aLow', 'Y', 'a lowest'], ['aHigh', 'Z', 'a highest'],
-    ['tLow', 'AA', 't lowest'], ['tHigh', 'AB', 't highest'],
-    ['bLow', 'AC', 'b lowest'], ['bHigh', 'AD', 'b highest'],
-    ['accompaniment', 'AE', ''], ['solo', 'AF', 'solo'],
-    ['ensemble', 'AG', 'ensemble'], ['orchestra', 'AH', 'orchestra'],
-    ['language', 'AI', 'language'], ['textSource', 'AJ', 'text source'],
-    ['purpose', 'AK', 'purpose'], ['themes', 'AL', 'themes'],
-    ['tags', 'AM', 'tags'], ['remarks', 'AN', 'remarks'], ['key', 'AO', 'key'], ['library', 'AP', 'in my library'], ['workType', 'AQ', 'type'],
-    ['size', 'AR', 'size'], ['buyPhysical', 'AS', 'buy physical'], ['buyDigital', 'AT', 'buy digital']
-  ],
-
-  // Columns of the lists in the Reference tab
-  LISTS: { composers: 'D', languages: 'F', purposes: 'H', themes: 'J', publishers: 'K', tags: 'L' }
-};
-
-// All reading of the spreadsheet happens here. Nothing in this file writes.
-// Names ending in _ are private: the website cannot call them directly.
-
-function columnNumber_(letters) {
-  return letters.split('').reduce(function (n, ch) { return n * 26 + ch.charCodeAt(0) - 64; }, 0);
-}
-
-function getTab_(name) {
-  var tab = SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID).getSheetByName(name);
-  if (!tab) throw new Error('Tab not found: ' + name);
-  return tab;
-}
-
-// Stops everything if a column has moved, so wrong data is never read.
-function checkHeadings_(tab, width) {
-  var rows = tab.getRange(1, 1, CONFIG.FIRST_DATA_ROW - 1, width).getDisplayValues();
-  CONFIG.COLUMNS.forEach(function (c) {
-    var i = columnNumber_(c[1]) - 1;
-    var heading = rows.map(function (r) { return r[i]; }).join(' ')
-      .replace(/\s+/g, ' ').trim().toLowerCase();
-    if (heading.indexOf(c[2]) === -1) {
-      throw new Error('Column ' + c[1] + ' should be "' + c[2] + '" but its heading is "' + heading + '"');
+    const needed = Object.keys(PARTS).filter(part => p.voicing.includes(part));
+    if (!needed.length) return { result: 'unknown' };
+    if (needed.some(part => !choir[part])) return { result: 'no' };
+    let unknown = false;
+    for (const part of needed) {
+      const piece = range(part);
+      if (piece.includes(null)) unknown = true;
+      else if (!inside(piece, choir[part], 0)) return { result: 'no' };
     }
-  });
-}
+    return { result: unknown ? 'unknown' : 'fits' };
+  }
 
-function readPieces_() {
-  var tab = getTab_(CONFIG.DATABASE_TAB);
-  var width = columnNumber_(CONFIG.COLUMNS[CONFIG.COLUMNS.length - 1][1]);
-  checkHeadings_(tab, width);
-  var count = tab.getLastRow() - CONFIG.FIRST_DATA_ROW + 1;
-  if (count < 1) return [];
-  return tab.getRange(CONFIG.FIRST_DATA_ROW, 1, count, width).getDisplayValues()
-    .map(function (row, n) {
-      var piece = { row: CONFIG.FIRST_DATA_ROW + n };
-      CONFIG.COLUMNS.forEach(function (c) {
-        piece[c[0]] = String(row[columnNumber_(c[1]) - 1]).trim();
+  // Which field each filter needs. A blank field means "cannot check", not "no".
+  const NEEDS = { theme: ['themes', 'theme'], purpose: ['purpose', 'purpose'], language: ['language', 'language'],
+    difficulty: ['difficulty', 'difficulty'], workType: ['workType', 'type'], size: ['size', 'size'], maxMinutes: ['duration', 'duration'], tag: ['tags', 'tag'] };
+
+  // the "nothing chosen" value of a filter
+  const none = key => key === 'maxMinutes' ? '' : [];
+
+  // result is fits, no or unknown. missing lists what has not been entered.
+  function judge(p, query, f, choir) {
+    const rest = Object.assign({}, f), missing = [];
+    Object.keys(NEEDS).forEach(key => {
+      if (f[key].length && !p[NEEDS[key][0]]) { missing.push(NEEDS[key][1]); rest[key] = none(key); }
+    });
+    const range = rangeCheck(p, choir);
+    if (!matches(p, query, rest) || range.result === 'no') return { result: 'no' };
+    if (range.result === 'unknown') missing.push('voice range');
+    return { result: missing.length ? 'unknown' : 'fits', missing, singers: range.singers };
+  }
+</script>
+
+  <script>
+  // Search and results screen. All text is added as plain text, never as HTML.
+  const $ = id => document.getElementById(id);
+  const INSTRUMENTS = { AC: 'A cappella', SO: 'With solo instrument', EN: 'With ensemble', FO: 'With full orchestra' };
+  const LINKS = [['link', 'Score'], ['buyPhysical', 'Buy physical copy'], ['buyDigital', 'Buy digital copy'],
+    ['store1', 'Free or other link'], ['store2', 'Second free or other link'],
+    ['recentScore', 'Recent annotated score'], ['favoriteScore', 'Favorite annotated score']];
+  const NONE = 'Not yet entered';
+  const NAMES = { composer: 'Composer', theme: 'Theme', purpose: 'Purpose', voicing: 'Voicing', language: 'Language',
+    difficulty: 'Difficulty', size: 'Size', workType: 'Type', instrument: 'Accompaniment', maxMinutes: 'Up to (minutes)', tag: 'Tag' };
+  let isUser = false, mineOnly = false, pieces = [], lists = {}, choirOn = false, showUnknown = false, isPublic = false, request = 0;
+
+  function el(tag, text, className) {
+    const node = document.createElement(tag);
+    if (text) node.textContent = text;
+    if (className) node.className = className;
+    return node;
+  }
+
+  function act(text, action) {
+    const b = el('button', text);
+    b.type = 'button';
+    b.addEventListener('click', action);
+    return b;
+  }
+
+  function tick(text, value) {
+    const label = el('label', '', 'tick'), input = el('input');
+    input.type = 'checkbox';
+    input.value = value;
+    label.append(input, ' ' + text);
+    return label;
+  }
+
+  // a collapsible group of tick boxes
+  function addFilter(box, key, values, names) {
+    const group = el('details', '', 'group'), list = el('div', '', 'options');
+    group.id = key;
+    group.append(el('summary', NAMES[key]));
+    if (key === 'composer') {
+      const find = el('input');
+      find.type = 'search';
+      find.placeholder = 'Type to find a composer';
+      find.setAttribute('aria-label', 'Find a composer in this list');
+      find.addEventListener('input', () => [...list.children].forEach(l => l.hidden = !plain(l.textContent).includes(plain(find.value))));
+      group.append(find);
+    }
+    if (key === 'theme') {
+      const all = tick('Must have all chosen themes', 'all');
+      all.firstChild.id = 'allThemes';
+      group.append(all);
+    }
+    values.forEach(v => list.append(tick((names && names[v]) || v, v)));
+    if (!values.length) list.append(el('p', 'Nothing entered yet.'));
+    group.append(list);
+    $(box).append(group);
+  }
+
+  function refreshFilters() {
+    const kept = Object.keys(NAMES).map(key => [key, key === 'maxMinutes' ? $(key).value : chosen(key).map(i => i.value)]);
+    const all = $('allThemes').checked;
+    $('filters').replaceChildren();
+    $('moreFilters').replaceChildren();
+    buildFilters();
+    kept.forEach(([key, value]) => {
+      if (key === 'maxMinutes') $(key).value = value;
+      else $(key).querySelectorAll('.options input').forEach(i => i.checked = value.includes(i.value));
+    });
+    $('allThemes').checked = all;
+  }
+
+  const chosen = key => [...$(key).querySelectorAll('.options input:checked')];
+
+  function reset(key) {
+    if (key === 'maxMinutes') return $(key).value = '';
+    chosen(key).forEach(i => i.checked = false);
+    if (key === 'theme') $('allThemes').checked = false;
+  }
+
+  function buildFilters() {
+    const used = field => [...new Set(pieces.map(p => p[field]).filter(Boolean))].sort();
+    addFilter('filters', 'theme', lists.themes);
+    addFilter('filters', 'purpose', lists.purposes);
+    addFilter('filters', 'voicing', used('voicing'), { V: 'V (any voice)' });
+    addFilter('filters', 'language', lists.languages);
+    addFilter('filters', 'size', SIZES);
+    addFilter('filters', 'workType', TYPES);
+    addFilter('moreFilters', 'composer', lists.composers);
+    const longest = el('label', NAMES.maxMinutes), select = el('select');
+    select.id = 'maxMinutes';
+    select.add(new Option('Any', ''));
+    ['2', '3', '4', '5', '7', '10', '15'].forEach(m => select.add(new Option(m, m)));
+    longest.append(select);
+    $('moreFilters').append(longest);
+    addFilter('moreFilters', 'instrument', Object.keys(INSTRUMENTS), INSTRUMENTS);
+    addFilter('moreFilters', 'difficulty', LEVELS, STAR_NAMES);
+    addFilter('moreFilters', 'tag', lists.tags);
+  }
+
+  // ---- My choir: saved once, applied only when you tap it ----
+  const NOTES = [];
+  for (let n = 36; n <= 84; n++) {
+    const octave = Math.floor(n / 12) - 1;
+    const name = ['C', 'C#/Db', 'D', 'D#/Eb', 'E', 'F', 'F#/Gb', 'G', 'G#/Ab', 'A', 'A#/Bb', 'B'][n % 12];
+    NOTES.push([name.split('/').map(x => x + octave).join(' / '), n]);
+  }
+
+  function savedRanges() {
+    try { return JSON.parse(localStorage.getItem('choir') || '{}'); } catch (e) { return {}; }
+  }
+  let ranges = savedRanges();
+
+  function choirNow() {
+    const choir = {};
+    Object.keys(PARTS).forEach(part => {
+      const low = Number(ranges[part + 'lowest']), high = Number(ranges[part + 'highest']);
+      if (low && high && low < high) choir[part] = [low, high];
+    });
+    return choir;
+  }
+
+  const STARTS = { S: [60, 79], A: [55, 74], T: [48, 67], B: [41, 60] }; // where the handles begin
+  const noteName = n => NOTES[n - 36][0];
+
+  // show note names and keep the lowest below the highest
+  function update(part, moved) {
+    const low = $(part + 'lowest'), high = $(part + 'highest'), on = $(part + 'has').checked;
+    if (Number(low.value) >= Number(high.value)) {
+      if (moved === 'highest') high.value = Number(low.value) + 1;
+      else low.value = Number(high.value) - 1;
+      if (Number(low.value) >= Number(high.value)) high.value = Number(low.value) + 1;
+    }
+    [low, high].forEach(s => s.setAttribute('aria-valuetext', noteName(Number(s.value))));
+    $(part + 'out').textContent = on ? noteName(Number(low.value)) + ' to ' + noteName(Number(high.value)) : 'Not in my choir';
+    $(part + 'box').querySelectorAll('.controls input, .controls button').forEach(c => c.disabled = !on);
+  }
+
+  function buildRanges() {
+    Object.keys(PARTS).forEach(part => {
+      const name = PARTS[part][0], row = el('div', '', 'range'), has = tick(name, part);
+      row.id = part + 'box';
+      has.firstChild.id = part + 'has';
+      has.firstChild.setAttribute('aria-label', 'We have ' + name);
+      has.addEventListener('change', () => update(part));
+      const out = el('b');
+      out.id = part + 'out';
+      const controls = el('div', '', 'controls'), dual = el('div', '', 'dual'), steps = el('div', '', 'steps');
+      ['lowest', 'highest'].forEach((end, i) => {
+        const slider = el('input');
+        slider.type = 'range';
+        slider.min = 36;
+        slider.max = 84;
+        slider.id = part + end;
+        slider.value = STARTS[part][i];
+        slider.setAttribute('aria-label', name + ' ' + end + ' note');
+        slider.addEventListener('input', () => update(part, end));
+        dual.append(slider);
+        const set = el('span', end + ' ');
+        [['−', -1], ['+', 1]].forEach(([sign, step]) => {
+          const b = act(sign, () => { slider.value = Number(slider.value) + step; update(part, end); });
+          b.setAttribute('aria-label', name + ' ' + end + (step < 0 ? ' down' : ' up') + ' one note');
+          set.append(b);
+        });
+        steps.append(set);
       });
-      return piece;
-    })
-    .filter(function (p) { return p.title !== ''; }); // skip blank rows
-}
-
-function readLists_() {
-  var tab = getTab_(CONFIG.REFERENCE_TAB);
-  var count = Math.max(tab.getLastRow() - 1, 1);
-  var lists = {};
-  Object.keys(CONFIG.LISTS).forEach(function (name) {
-    lists[name] = tab.getRange(2, columnNumber_(CONFIG.LISTS[name]), count, 1).getDisplayValues()
-      .map(function (r) { return String(r[0]).trim(); })
-      .filter(String);
-  });
-  return lists;
-}
-
-// Input checks and duplicate detection. Nothing here writes.
-var EDITABLE = ['link','store1','store2','buyPhysical','buyDigital','library','workType','size','recentScore','favoriteScore','difficulty','title','details',
-  'composer','composer2','arranger','arranger2','duration','publisher','year','solis','divisi',
-  'sLow','sHigh','aLow','aHigh','tLow','tHigh','bLow','bHigh','solo','ensemble','orchestra',
-  'language','textSource','purpose','themes','tags','remarks','key'];
-// New languages and tags may be typed in; purposes and themes may not
-var FROM_LIST = { purpose: 'purposes', themes: 'themes' };
-
-function noteValue_(note) {
-  var m = /^([A-G])([#b]?)(\d)$/.exec(note);
-  if (!m) return null;
-  return Number(m[3]) * 12 + { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 }[m[1]] + (m[2] === '#' ? 1 : m[2] === 'b' ? -1 : 0);
-}
-
-// Checks required fields, plus any field that was changed
-function validate_(values, changed, lists) {
-  var errors = [];
-  if (!values.title) errors.push('Title is required.');
-  if (!values.composer) errors.push('Composer is required.');
-  if (!/^(V+|S*A*T*B*)$/.test(values.divisi) || !values.divisi) errors.push('Voicing is required, for example SSAATB, SA or VV.');
-  changed.forEach(function (f) {
-    var v = values[f];
-    if (!v) return;
-    if (f === 'difficulty' && !/^[1-5]$/.test(v)) errors.push('Difficulty must be 1 to 5.');
-    if ((f === 'language' || f === 'tags') && v.split(',').some(function (item) { return item.trim().length > 40; })) errors.push('Keep each ' + f + ' name under 40 letters.');
-    if (v.length > 2000) errors.push(f + ' is too long.');
-    if (/^(link|store1|store2|buyPhysical|buyDigital|recentScore|favoriteScore)$/.test(f) &&
-        !v.split(/\s+/).every(function (u) { return /^https?:\/\/\S+$/i.test(u); })) errors.push(f + ' must be web links starting with http.');
-    if (f === 'workType' && ['Single piece', 'Part of a set or book', 'From a show or musical', 'Complete multi-movement work'].indexOf(v) === -1) errors.push('Choose a Type from the list.');
-    if (f === 'size' && ['Short', 'Medium', 'Large'].indexOf(v) === -1) errors.push('Size must be Short, Medium or Large.');
-    if (f === 'library' && !v.split(',').every(function (i) { return ['Paper', 'Booklet', 'Complete book', 'Digital copy'].indexOf(i.trim()) !== -1; })) errors.push('Choose library copies from the list.');
-    if (/(Low|High)$/.test(f) && noteValue_(v) === null) errors.push(f + ' must be a note such as C4, F#3 or Bb2.');
-    if (f === 'duration' && !/^\d{1,3}'[0-5]\d$/.test(v)) errors.push("Duration must look like 3'30.");
-    if (f === 'year' && !/^\d{4}$/.test(v)) errors.push('Year must be four digits.');
-    if (FROM_LIST[f]) v.split(',').forEach(function (item) {
-      if (lists[FROM_LIST[f]].indexOf(item.trim()) === -1) errors.push('"' + item.trim() + '" is not in the Reference list for ' + f + '.');
+      controls.append(dual, steps);
+      row.append(has, out, controls);
+      $('ranges').append(row);
     });
-  });
-  ['s', 'a', 't', 'b'].forEach(function (p) {
-    var low = noteValue_(values[p + 'Low']), high = noteValue_(values[p + 'High']);
-    if (low !== null && high !== null && low >= high) errors.push(p.toUpperCase() + ': the lowest note must be below the highest.');
-  });
-  return errors;
-}
-
-// Same title plus a shared composer or arranger counts as a likely duplicate
-function findDuplicates_(values, pieces, ownRow) {
-  var plain = function (s) { return String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, ''); };
-  var people = function (p) { return [p.composer, p.composer2, p.arranger, p.arranger2].map(plain).filter(String); };
-  var mine = people(values);
-  return pieces.filter(function (p) {
-    return p.row !== ownRow && plain(p.title) === plain(values.title) &&
-      people(p).some(function (n) { return mine.indexOf(n) !== -1; });
-  }).map(function (p) {
-    return [p.ref, p.title, p.composer, p.arranger, p.divisi, p.publisher || 'no publisher', p.key ? 'key ' + p.key : 'no key'].filter(String).join(' · ');
-  });
-}
-
-// All saving happens here, one person at a time.
-var LOG_TAB = 'ChangeLog';
-
-function column_(field) {
-  return columnNumber_(CONFIG.COLUMNS.filter(function (c) { return c[0] === field; })[0][1]);
-}
-
-// The leading apostrophe stores text as text, so nothing can run as a formula
-function write_(cell, value) {
-  if (value === '') cell.clearContent();
-  else cell.setValue("'" + value);
-}
-
-function logTab_() {
-  var book = SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID);
-  var tab = book.getSheetByName(LOG_TAB);
-  if (!tab) {
-    tab = book.insertSheet(LOG_TAB);
-    tab.appendRow(['When', 'Who', 'Action', 'Reference', 'Field', 'Old value', 'New value']);
   }
-  return tab;
-}
 
-// Highest number ever used in the group, including retired ones, plus one
-function nextRef_(prefix, database, log) {
-  var used = database.getRange(1, column_('ref'), database.getLastRow(), 1).getDisplayValues();
-  used = used.concat(log.getRange(1, 4, log.getLastRow(), 4).getDisplayValues());
-  var highest = -1;
-  used.forEach(function (row) {
-    row.forEach(function (v) {
-      if (v.indexOf(prefix) === 0) highest = Math.max(highest, Number(v.slice(prefix.length)) || 0);
+  function editChoir() {
+    const saved = Object.keys(choirNow());
+    Object.keys(PARTS).forEach(part => {
+      $(part + 'has').checked = saved.includes(part);
+      ['lowest', 'highest'].forEach((end, i) => $(part + end).value = Number(ranges[part + end]) || STARTS[part][i]);
+      update(part);
     });
-  });
-  return prefix + ('0000' + (highest + 1)).slice(-5);
-}
+    $('choirError').textContent = '';
+    if ($('panel').open && !wide.matches) $('panel').close();
+    $('choirDialog').showModal();
+  }
 
-// Adds newly typed languages and tags to the Reference tab
-function addNewItems_(values, changed, lists) {
-  var reference = getTab_(CONFIG.REFERENCE_TAB);
-  [['language', 'languages', 'E'], ['tags', 'tags', 'L']].forEach(function (kind) {
-    var field = kind[0], known = lists[kind[1]].slice(), column = columnNumber_(kind[2]);
-    if (changed.indexOf(field) === -1 || !values[field]) return;
-    values[field] = values[field].split(',').map(function (item) {
-      item = item.trim();
-      var match = known.filter(function (k) { return k.toLowerCase() === item.toLowerCase(); })[0];
-      if (match) return match; // keep the spelling already on the list
-      var cells = reference.getRange(1, column, reference.getMaxRows(), 1).getDisplayValues();
-      var row = 2;
-      while (row <= cells.length && cells[row - 1][0].trim()) row++;
-      write_(reference.getRange(row, column), item);
-      known.push(item);
-      logTab_().appendRow([new Date(), CURRENT_EMAIL, 'Added to list', '', field, '', "'" + item]);
-      return item;
-    }).join(', ');
-  });
-  SpreadsheetApp.flush(); // so the sheet's dropdowns know the new names
-}
-
-function save_(request) {
-  var database = getTab_(CONFIG.DATABASE_TAB);
-  var pieces = readPieces_();
-  var old = null;
-  if (request.original) {
-    old = pieces.filter(function (p) { return p.row === request.original.row; })[0];
-    if (!old || old.ref !== request.original.ref || old.title !== request.original.title) {
-      return { errors: ['The sheet changed since you opened this piece. Reload and try again.'] };
+  function saveChoir() {
+    const next = {};
+    Object.keys(PARTS).forEach(part => ['lowest', 'highest'].forEach(end =>
+      next[part + end] = $(part + 'has').checked ? $(part + end).value : ''));
+    if (!Object.values(next).some(Boolean)) {
+      $('choirError').textContent = 'Tick at least one section.';
+      return;
     }
+    ranges = next;
+    try { localStorage.setItem('choir', JSON.stringify(ranges)); } catch (e) {}
+    choirOn = true;
+    $('choirDialog').close();
+    show();
   }
-  var values = {}, changed = [];
-  EDITABLE.forEach(function (f) {
-    var sent = String(request.values[f] == null ? '' : request.values[f]).trim();
-    var before = old ? old[f] : '';
-    var untouched = old && sent === String(request.original[f] || '').trim();
-    values[f] = untouched ? before : sent;
-    if (values[f] !== before) changed.push(f);
+
+  // ---- Piece details ----
+  let openRow = null, listPlace = 0;
+  const join = (...values) => values.filter(Boolean).join('; ');
+  const range = (low, high) => (low || high) ? (low || '?') + ' to ' + (high || '?') : '';
+
+  function section(title, rows) {
+    const list = el('dl');
+    rows.forEach(([name, value]) => list.append(el('dt', name), el('dd', value || NONE, value ? '' : 'meta')));
+    return [el('h3', title), list];
+  }
+
+  function linkButton(text, url, className) {
+    const a = el('a', text, 'button ' + (className || ''));
+    a.href = url;
+    a.rel = 'noopener';
+    return a;
+  }
+
+  function drawPiece() {
+    const p = pieces.find(x => x.row === openRow);
+    $('piece').hidden = !p;
+    $('finder').classList.toggle('viewing', !!p);
+    if (!p) return;
+    const hide = isUser ? !p.mine : isPublic;
+    const title = el('h2', p.title);
+    title.tabIndex = -1;
+    const by = join(p.composer, p.composer2) || 'Composer ' + NONE.toLowerCase();
+    const arr = join(p.arranger, p.arranger2);
+    const parts = [act('← Back to results', closePiece), title, el('p', by + (arr ? ', arranged by ' + arr : ''), 'meta')];
+
+    const others = pieces.filter(x => x.row !== p.row && plain(x.title) === plain(p.title));
+    if (others.length) {
+      const box = el('div', '', 'versions');
+      box.append(el('b', 'Other versions of this title'));
+      others.forEach(x => box.append(act([x.ref, x.voicing, 'Publisher: ' + (x.publisher || NONE), 'Key: ' + (x.key || NONE)].filter(Boolean).join(' · '), () => openPiece(x))));
+      parts.push(box);
+    }
+
+    // the main thing to do with a piece is open its score
+    const actions = el('div', '', 'actions');
+    if (isUser) {
+      if (links(p.link).length) actions.append(linkButton('Open my copy', links(p.link)[0], 'primary'));
+      parts.push(actions, mineForm(p));
+    } else if (!hide) {
+      if (/^https?:/i.test(p.link)) actions.append(linkButton('Open score', p.link, 'primary'));
+      else parts.push(el('p', 'Score link not yet entered.', 'meta'));
+      actions.append(act('Edit this piece', () => openEditor(p)));
+      parts.push(actions);
+    }
+
+    parts.push(
+      ...section('At a glance', [['Reference No.', p.ref], ['Voicing', p.divisi], ['Key', p.key], ['Duration', p.duration], ['Difficulty', stars(p.difficulty)]]),
+      ...section('Voice ranges', [['Soprano', range(p.sLow, p.sHigh)], ['Alto', range(p.aLow, p.aHigh)], ['Tenor', range(p.tLow, p.tHigh)], ['Bass', range(p.bLow, p.bHigh)]]),
+      ...section('Accompaniment', [['Type', INSTRUMENTS[p.accompaniment] || p.accompaniment], ['Solos', p.solis], ['Solo instrument', p.solo], ['Ensemble', p.ensemble], ['Orchestra', p.orchestra]]),
+      ...section('When to sing it', [['Purpose', p.purpose], ['Themes', p.themes], ...(hide ? [] : [['Tags', p.tags]])]),
+      ...section('About the work', [['Type', p.workType], ['Part of', p.details], ['Size', p.size]]),
+      ...section('About the music', [['Publisher', p.publisher], ['Year published', p.year], ['Language', p.language], ['Text source', p.textSource]]),
+      ...(hide ? [] : section('Your library and notes', [['In my library', p.library], ['Remarks', p.remarks], ...(isUser ? [] : [['Licence to perform', p.permission === 'TRUE' ? 'Marked' : 'Not marked']])])),
+      el('h3', hide ? 'Buy copies' : 'Buy copies and annotated scores'));
+
+    const shops = el('div', '', 'actions'), missing = [];
+    const sorted = links(p.buyPhysical).concat(links(p.buyDigital));
+    LINKS.slice(1).filter(([field]) => (!hide || !/Score$/.test(field)) && !(isUser && field === 'favoriteScore')).forEach(([field, name]) => {
+      let found = links(p[field]);
+      const old = field.startsWith('store');
+      if (old) found = found.filter(u => !sorted.includes(u)); // already sorted: do not show twice
+      found.forEach((url, i) => shops.append(linkButton(/(cpdl|imslp)\.org/i.test(url) ? 'Free copy' : found.length > 1 ? name + ' ' + (i + 1) : name, url)));
+      if (!found.length && !old) missing.push(p[field] ? name + ': ' + p[field] : name);
+    });
+    parts.push(shops);
+    if (missing.length) parts.push(el('p', NONE + ': ' + missing.join(', '), 'meta'));
+    $('piece').replaceChildren(...parts);
+  }
+
+  function openPiece(p) {
+    if (openRow === null) listPlace = window.scrollY;
+    openRow = p.row;
+    show();
+    if (!roomy.matches) window.scrollTo(0, 0);
+    $('piece').scrollTop = 0;
+    $('piece').querySelector('h2').focus({ preventScroll: true });
+  }
+
+  // back to the same search, filters and place in the list
+  function closePiece() {
+    const row = openRow;
+    openRow = null;
+    show();
+    const card = document.querySelector('.card[data-row="' + row + '"]');
+    if (card) card.focus({ preventScroll: true });
+    if (!roomy.matches) window.scrollTo(0, listPlace);
+  }
+
+  function why(p, check, choir) {
+    if (!Object.keys(choir).length) return '';
+    if (p.voicing === 'V') return '✓ Can be sung by: ' + check.singers.join(', ') + (check.singers.some(s => s === 'Tenor' || s === 'Bass') ? ' (men an octave lower)' : '');
+    return '✓ Within your range: ' + Object.keys(PARTS).filter(part => p.voicing.includes(part))
+      .map(part => PARTS[part][0] + ' ' + p[PARTS[part][1]] + '–' + p[PARTS[part][2]]).join(', ');
+  }
+
+  function card(p, note, twin) {
+    const box = el('button', '', 'card');
+    box.type = 'button';
+    box.dataset.row = p.row;
+    if (p.row === openRow) box.setAttribute('aria-current', 'true');
+    const people = p.composer || p.arranger || 'Composer ' + NONE.toLowerCase();
+    box.append(el('span', p.title, 'title'),
+      el('span', [people + (p.composer && p.arranger ? ', arr. ' + p.arranger : ''), p.voicing, p.duration || 'Duration ' + NONE.toLowerCase()].join(' · '), 'meta'),
+      el('span', splitList(p.themes).slice(0, 3).join(', ') || 'Themes ' + NONE.toLowerCase()),
+      el('span', p.ref || '', 'meta'));
+    if (p.difficulty) box.append(el('span', 'Difficulty ' + stars(p.difficulty)));
+    if (p.details || p.size) box.append(el('span', [p.details && 'Part of: ' + p.details, p.size && 'Size: ' + p.size].filter(Boolean).join(' · ')));
+    // same title more than once: show what sets the versions apart
+    if (twin) box.append(el('span', 'Publisher: ' + (p.publisher || NONE) + ' · Key: ' + (p.key || NONE)));
+    if (isUser && p.mine) box.append(el('span', '✓ In your library', 'why'));
+    if (note) box.append(el('span', note, 'why'));
+    box.addEventListener('click', () => openPiece(p));
+    return box;
+  }
+
+  function filterValues() {
+    const f = { allThemes: $('allThemes').checked };
+    Object.keys(NAMES).forEach(key => f[key] = key === 'maxMinutes' ? $(key).value : chosen(key).map(i => i.value));
+    return f;
+  }
+
+  const inView = () => mineOnly ? pieces.filter(p => p.mine) : pieces;
+  const run = (f, query, choir) => inView().map(p => ({ p, check: judge(p, query, f, choir) }));
+  const count = list => list.filter(x => x.check.result === 'fits').length;
+
+  function clearAll() {
+    $('q').value = '';
+    Object.keys(NAMES).forEach(reset);
+    choirOn = false;
+    showUnknown = false;
+    show();
+  }
+
+  function show() {
+    const f = filterValues(), query = $('q').value, choir = choirOn ? choirNow() : {};
+    const all = run(f, query, choir);
+    const found = all.filter(x => x.check.result === 'fits');
+    const unknown = all.filter(x => x.check.result === 'unknown');
+    const titles = {};
+    pieces.forEach(p => titles[plain(p.title)] = (titles[plain(p.title)] || 0) + 1);
+    const draw = (x, note) => card(x.p, note, titles[plain(x.p.title)] > 1);
+
+    // one chip per filter, such as "Theme: Hope +2"
+    const active = Object.keys(NAMES).filter(key => f[key].length).map(key => {
+      const names = key === 'maxMinutes' ? [f[key]] : chosen(key).map(i => i.parentElement.textContent.trim());
+      return [NAMES[key] + ': ' + names[0] + (names.length > 1 ? ' +' + (names.length - 1) : ''), () => reset(key)];
+    });
+    Object.keys(NAMES).filter(key => key !== 'maxMinutes').forEach(key =>
+      $(key).querySelector('summary').textContent = NAMES[key] + (f[key].length ? ' (' + f[key].length + ')' : ''));
+    if (choirOn) active.unshift(['My choir: ' + Object.keys(choir).join(', '), () => choirOn = false]);
+    $('chips').replaceChildren(...active.map(([label, off]) => {
+      const chip = act(label + '  ✕', () => { off(); show(); });
+      chip.setAttribute('aria-label', 'Remove ' + label);
+      return chip;
+    }));
+    if (active.length || query) $('chips').append(act('Clear all', clearAll));
+    $('choirButton').setAttribute('aria-pressed', choirOn);
+    $('choirButton').textContent = choirOn ? 'My choir ✓' : 'My choir';
+
+    $('status').textContent = found.length + ' of ' + inView().length + ' pieces';
+    $('extra').replaceChildren();
+    if (unknown.length) {
+      const missing = [...new Set(unknown.flatMap(x => x.check.missing))].join(', ');
+      $('extra').append(el('p', unknown.length + ' more can’t be checked: ' + missing + ' not yet entered.'),
+        act(showUnknown ? 'Hide them' : 'View them', () => { showUnknown = !showUnknown; show(); }));
+      if (showUnknown) $('extra').append(...unknown.map(x => draw(x, 'Not checked: ' + x.check.missing.join(', '))), el('h2', 'Matches'));
+    }
+
+    $('results').replaceChildren(...found.map(x => draw(x, why(x.p, x.check, choir))));
+    if (!found.length) {
+      // suggest the one filter whose removal brings back the most pieces
+      const tries = Object.keys(NAMES).filter(key => f[key].length).map(key =>
+        [count(run(Object.assign({}, f, { [key]: none(key) }), query, choir)), NAMES[key]]);
+      if (choirOn) tries.push([count(run(f, query, {})), 'My choir']);
+      if (query) tries.push([count(run(f, '', choir)), 'the search words']);
+      const best = tries.sort((a, b) => b[0] - a[0])[0];
+      $('results').append(el('p', best && best[0] ? 'No matches. Removing ' + best[1] + ' would show ' + best[0] + '.' : 'No matches. Try Clear all.'));
+    }
+    if (mineOnly && !inView().length) $('results').replaceChildren(el('p', 'Your library is empty. Open a piece in Browse and tap Add to my library.'));
+    drawPiece(); // keeps the open piece up to date after an edit
+  }
+
+  // wide enough to show a piece beside the results
+  const roomy = window.matchMedia('(min-width: 1100px)');
+
+  // On computers the filter panel is always visible; on phones it slides up
+  const wide = window.matchMedia('(min-width: 900px)');
+  function layout() {
+    if ($('panel').open) $('panel').close();
+    if (wide.matches) $('panel').setAttribute('open', '');
+  }
+
+  // My Library and Public search use the same screens with different data
+  function setMode(wanted) {
+    if (wanted === isPublic) return;
+    isPublic = wanted;
+    openRow = null;
+    reset('tag');
+    pieces = []; // nothing personal stays on screen while loading
+    $('results').replaceChildren();
+    $('extra').replaceChildren();
+    drawPiece();
+    $('status').textContent = 'Loading…';
+    $('publicNote').hidden = !wanted;
+    $('add').hidden = wanted;
+    const mine = ++request;
+    (wanted ? Api.getPublicCatalogue() : Api.getCatalogue()).then(data => {
+      if (mine !== request) return;
+      pieces = prepare(data.pieces);
+      lists = Object.assign({ tags: [] }, data.lists);
+      refreshFilters();
+      $('tag').hidden = wanted;
+      show();
+    }).catch(error => {
+      if (mine === request) $('status').textContent = 'Could not load: ' + error.message + '. Refresh the page.';
+    });
+  }
+
+  function load() {
+    $('status').textContent = 'Loading your pieces…';
+    Api.getCatalogue().then(data => {
+      pieces = prepare(data.pieces);
+      lists = data.lists;
+      buildFilters();
+      buildRanges();
+      $('q').addEventListener('input', show);
+      $('panel').addEventListener('change', show);
+      $('add').addEventListener('click', () => openEditor(null));
+      $('openPanel').addEventListener('click', () => $('panel').showModal());
+      $('closePanel').addEventListener('click', () => $('panel').close());
+      $('changeChoir').addEventListener('click', editChoir);
+      $('saveChoir').addEventListener('click', saveChoir);
+      $('closeChoir').addEventListener('click', () => $('choirDialog').close());
+      $('choirButton').addEventListener('click', () => {
+        if (!Object.keys(choirNow()).length) return editChoir();
+        choirOn = !choirOn;
+        show();
+      });
+      wide.addEventListener('change', layout);
+      layout();
+      show();
+    }).catch(error => {
+      $('status').textContent = 'Could not load your pieces: ' + error.message;
+      $('extra').replaceChildren(act('Try again', load));
+    });
+  }
+</script>
+
+  <script>
+  // Add and edit screen: form, then review, then save
+  // [field, label, kind]
+  const SECTIONS = [
+    ['The essentials', [['title', 'Title (required)'], ['composer', 'Composer (required), as SURNAME, Given', 'composers'],
+      ['divisi', 'Voicing (required), such as SSAATTBB, SA or V for any voice']]],
+    ['Key, length and difficulty', [['key', 'Starting key', 'key'], ['duration', "Duration, as minutes'seconds: 3'30"], ['difficulty', 'Difficulty', 'stars']]],
+    ['Voice ranges (C4 is middle C)', [['sLow', 'Soprano lowest', 'note'], ['sHigh', 'Soprano highest', 'note'], ['aLow', 'Alto lowest', 'note'], ['aHigh', 'Alto highest', 'note'],
+      ['tLow', 'Tenor lowest', 'note'], ['tHigh', 'Tenor highest', 'note'], ['bLow', 'Bass (or baritone) lowest', 'note'], ['bHigh', 'Bass (or baritone) highest', 'note']]],
+    ['About the work', [['workType', 'Type', 'type'], ['details', 'Part of (name of the set, book or show)'],
+      ['size', 'Size. Medium is about 10 to 30 minutes; Large is longer, or a full mass, oratorio, cantata or show', 'size']]],
+    ['People and publishing', [['composer2', 'Second composer', 'composers'], ['arranger', 'Arranger', 'composers'], ['arranger2', 'Second arranger', 'composers'],
+      ['publisher', 'Publisher', 'publishers'], ['year', 'Year published'], ['language', 'Language', 'multi:languages'], ['textSource', 'Where the words come from']]],
+    ['Accompaniment', [['solis', 'Solo voice parts'], ['solo', 'Solo instrument'], ['ensemble', 'Instrument ensemble'], ['orchestra', 'Orchestra']]],
+    ['When to sing it', [['purpose', 'Purpose', 'multi:purposes'], ['themes', 'Themes', 'multi:themes'], ['tags', 'Tags', 'multi:tags']]],
+    ['Links', [['link', 'Score link'], ['buyPhysical', 'Buy physical copy: link (leave a space between two)'], ['buyDigital', 'Buy digital copy: link'], ['store1', 'Other link'], ['store2', 'Second other link'], ['recentScore', 'Recent annotated score'], ['favoriteScore', 'Favorite annotated score']]],
+    ['Your library and notes', [['library', 'In my library', 'multi:library'], ['remarks', 'Remarks']]]
+  ];
+  const FIELDS = SECTIONS.flatMap(s => s[1]);
+  const TONICS = ['C', 'C#', 'Db', 'D', 'D#', 'Eb', 'E', 'F', 'F#', 'Gb', 'G', 'G#', 'Ab', 'A', 'A#', 'Bb', 'B'];
+  const MODES = ['major', 'minor', 'Dorian', 'Phrygian', 'Lydian', 'Mixolydian', 'Locrian'];
+  const KEYS = MODES.flatMap(mode => TONICS.map(t => t + ' ' + mode)).concat('No fixed key');
+
+  const button = (text, action) => act(text, action);
+
+  function closeEditor() {
+    $('editor').hidden = true;
+    $('finder').hidden = false;
+    window.scrollTo(0, Number($('editor').dataset.place || 0));
+  }
+
+  // the same rules the server checks, shown beside each field
+  function problemWith(key, value, values) {
+    if (!value) return key === 'title' ? 'Enter a title.' : key === 'composer' ? 'Enter a composer.' : key === 'divisi' ? 'Enter a voicing.' : '';
+    if (key === 'divisi' && !/^(V+|S*A*T*B*)$/.test(value)) return 'Use S, A, T, B in that order (SSATB), or V for any voice.';
+    if (key === 'duration' && !/^\d{1,3}'[0-5]\d$/.test(value)) return "Write it like 3'30.";
+    if (key === 'year' && !/^\d{4}$/.test(value)) return 'Use four digits.';
+    if (/^(link|store1|store2|buyPhysical|buyDigital|recentScore|favoriteScore)$/.test(key) && links(value).length !== value.split(/\s+/).length) return 'Paste a web link starting with http.';
+    if (/High$/.test(key)) {
+      const low = noteNumber(values[key.replace('High', 'Low')]);
+      if (low !== null && noteNumber(value) !== null && low >= noteNumber(value)) return 'The highest note must be above the lowest.';
+    }
+    return '';
+  }
+
+  // the note written to the sheet when a handle is moved
+  const SPELL = ['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'];
+  const spell = n => SPELL[n % 12] + (Math.floor(n / 12) - 1);
+
+  // One section's range. A note stays blank until you touch its handle,
+  // and a note you do not touch keeps the spelling already in the sheet.
+  function rangeRow(part, before, inputs, errors) {
+    const name = PARTS[part][0], keys = [PARTS[part][1], PARTS[part][2]], value = keys.map(before);
+    const row = el('div', '', 'range'), has = tick(name, part), box = has.firstChild;
+    const out = el('b'), controls = el('div', '', 'controls'), dual = el('div', '', 'dual'), steps = el('div', '', 'steps');
+    box.checked = value.some(Boolean);
+    box.setAttribute('aria-label', 'Enter ' + name + ' range');
+    const update = () => {
+      out.textContent = box.checked ? (value[0] || 'not set') + ' to ' + (value[1] || 'not set') : 'Not yet entered';
+      controls.hidden = !box.checked;
+    };
+    row.append(has, out, controls);
+    keys.forEach((key, i) => {
+      const end = i ? 'highest' : 'lowest', slider = el('input');
+      slider.type = 'range';
+      slider.min = 36;
+      slider.max = 84;
+      slider.id = 'f_' + key;
+      slider.value = noteNumber(value[i]) ?? STARTS[part][i];
+      slider.setAttribute('aria-label', name + ' ' + end + ' note');
+      const set = n => {
+        const other = noteNumber(value[1 - i]);
+        if (other !== null) n = i ? Math.max(n, other + 1) : Math.min(n, other - 1);
+        slider.value = n;
+        value[i] = spell(Number(slider.value));
+        errors[key].textContent = '';
+        slider.setAttribute('aria-valuetext', value[i]);
+        update();
+      };
+      slider.addEventListener('input', () => set(Number(slider.value)));
+      // tapping a handle that has no note yet accepts where it stands
+      slider.addEventListener('click', () => { if (!value[i]) set(Number(slider.value)); });
+      dual.append(slider);
+      const buttons = el('span', end + ' ');
+      [['−', -1], ['+', 1]].forEach(([sign, step]) => {
+        const b = act(sign, () => set((noteNumber(value[i]) ?? Number(slider.value)) + step));
+        b.setAttribute('aria-label', name + ' ' + end + (step < 0 ? ' down' : ' up') + ' one note');
+        buttons.append(b);
+      });
+      steps.append(buttons);
+      const error = el('span', '', 'error');
+      error.id = 'e_' + key;
+      errors[key] = error;
+      row.append(error);
+      inputs[key] = () => box.checked ? value[i] : '';
+    });
+    box.addEventListener('change', update);
+    controls.append(dual, steps);
+    update();
+    return row;
+  }
+
+  function openEditor(piece) {
+    lists.library = LIBRARY;
+    const box = $('editor'), form = el('div'), review = el('div'), message = el('div'), inputs = {}, errors = {};
+    message.setAttribute('role', 'status');
+    box.dataset.place = window.scrollY;
+    const names = [...new Set([...lists.composers, ...lists.publishers])];
+    const before = key => String((piece && piece[key]) || '').trim();
+
+    SECTIONS.forEach(([heading, fields], index) => {
+      const section = el('details', '', 'part');
+      section.open = index === 0;
+      const filled = fields.filter(f => before(f[0])).length;
+      section.append(el('summary', heading + (index && filled ? ' (' + filled + ' filled)' : '')));
+      if (heading.startsWith('Voice ranges')) {
+        section.append(el('p', 'Tick a section, then drag each handle or tap − and +. A note stays "not set" until you touch its handle.'));
+        Object.keys(PARTS).forEach(part => section.append(rangeRow(part, before, inputs, errors)));
+        form.append(section);
+        return;
+      }
+      fields.forEach(([key, label, kind]) => {
+        const value = before(key), error = el('span', '', 'error');
+        error.id = 'e_' + key;
+        errors[key] = error;
+        if (kind && kind.startsWith('multi:')) {
+          const set = el('fieldset'), picked = splitList(value);
+          set.append(el('legend', label));
+          const items = el('div');
+          const addTick = (item, checked) => {
+            const line = tick(item, item);
+            line.firstChild.checked = checked;
+            items.append(line);
+          };
+          lists[kind.slice(6)].forEach(item => addTick(item, picked.includes(item)));
+          set.append(items);
+          const ticks = () => [...items.querySelectorAll('input')];
+          if (key === 'language' || key === 'tags') {
+            const what = key === 'tags' ? 'tag' : 'language';
+            const fresh = el('input');
+            fresh.placeholder = 'New ' + what;
+            fresh.setAttribute('aria-label', 'New ' + what);
+            const addOwn = () => {
+              const name = fresh.value.replace(/,/g, ' ').trim();
+              if (!name) return;
+              const same = ticks().find(t => plain(t.value) === plain(name));
+              if (same) same.checked = true;
+              else addTick(name, true);
+              fresh.value = '';
+            };
+            fresh.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); addOwn(); } });
+            // a name typed but not yet added is still kept
+            fresh.addEventListener('change', addOwn);
+            set.append(fresh, button('+ Add ' + what, addOwn));
+          }
+          // keep the order already in the sheet, so unchanged lists stay unchanged
+          inputs[key] = () => {
+            const now = ticks().filter(t => t.checked).map(t => t.value);
+            return picked.filter(c => now.includes(c)).concat(now.filter(n => !picked.includes(n))).join(', ');
+          };
+          set.append(error);
+          section.append(set);
+          return;
+        }
+        const wrap = el('label', label, 'field');
+        const choices = { key: KEYS, stars: LEVELS, type: TYPES, size: SIZES }[kind];
+        const input = el(choices ? 'select' : 'input');
+        if (choices) {
+          input.add(new Option('Not yet entered', ''));
+          // a value typed straight into the sheet is kept as it is
+          (value && !choices.includes(value) ? [value, ...choices] : choices).forEach(c => input.add(new Option(kind === 'stars' ? stars(c) : c, c)));
+        } else if (kind) input.setAttribute('list', kind);
+        input.id = 'f_' + key;
+        input.value = value;
+        input.setAttribute('aria-describedby', error.id);
+        inputs[key] = () => input.value.trim();
+        wrap.append(input, error);
+        section.append(wrap);
+      });
+      form.append(section);
+    });
+    ['composers', 'publishers'].forEach(name => {
+      const data = el('datalist');
+      data.id = name;
+      lists[name].forEach(v => data.append(new Option(v)));
+      form.append(data);
+    });
+
+    function read() {
+      const values = {};
+      FIELDS.forEach(([key]) => values[key] = inputs[key]());
+      if (values.divisi !== before('divisi')) values.divisi = values.divisi.toUpperCase();
+      return values;
+    }
+
+    function backToForm() {
+      form.hidden = false;
+      review.replaceChildren();
+      message.replaceChildren();
+    }
+
+    function send(values, confirmed) {
+      const busy = on => review.querySelectorAll('button').forEach(b => b.disabled = on);
+      message.replaceChildren(el('p', 'Saving…'));
+      busy(true);
+      Promise.resolve().then(() => Api.savePiece({ original: piece, values, confirmed })).then(result => {
+        busy(false);
+        if (result.errors) {
+          message.replaceChildren(...result.errors.map(e => el('p', e, 'error')));
+        } else if (result.duplicates) {
+          message.replaceChildren(el('p', 'This looks like a piece you already have:'), ...result.duplicates.map(d => el('p', d)),
+            button('It is a separate version: save it', () => send(values, true)));
+        } else {
+          review.replaceChildren();
+          const done = el('div', '', 'versions');
+          done.append(el('h2', '✓ Saved'), el('p', 'Reference No. ' + result.ref + (result.formerly ? ' (formerly ' + result.formerly + ')' : '')));
+          message.replaceChildren(done);
+          Api.getCatalogue().then(data => {
+            pieces = prepare(data.pieces);
+            lists = data.lists;
+            refreshFilters();
+            show();
+            const view = button('View this piece', () => { closeEditor(); openPiece(pieces.find(p => p.ref === result.ref)); });
+            view.className = 'primary';
+            done.append(view, button('Back to the list', closeEditor));
+          }).catch(() => done.append(el('p', 'Saved, but the list could not reload. Refresh the page.')));
+        }
+      }).catch(error => {
+        busy(false);
+        message.replaceChildren(el('p', 'Not saved: ' + error.message + '. Your entries are still here.', 'error'));
+      });
+    }
+
+    function goReview() {
+      const values = read();
+      let first = null;
+      FIELDS.forEach(([key]) => {
+        const required = ['title', 'composer', 'divisi'].includes(key);
+        let problem = required || values[key] !== before(key) ? problemWith(key, values[key], values) : '';
+        const slider = $('f_' + key);
+        if (slider && slider.type === 'range' && !values[key] && slider.closest('.range').querySelector('input').checked) {
+          problem = slider.getAttribute('aria-label') + ': set it, or untick the section.';
+        }
+        errors[key].textContent = problem;
+        const input = $('f_' + key);
+        if (input) input.setAttribute('aria-invalid', !!problem);
+        if (problem && !first) first = input;
+      });
+      if (first) {
+        first.closest('details').open = true;
+        first.focus();
+        return;
+      }
+      const changes = FIELDS.filter(([key]) => values[key] !== before(key));
+      const list = el('dl'), shown = (key, v) => key === 'difficulty' ? stars(v) : v;
+      changes.forEach(([key, label]) => list.append(el('dt', label.split(/[,(:]/)[0].trim()),
+        el('dd', (piece ? (shown(key, before(key)) || '(blank)') + ' → ' : '') + (shown(key, values[key]) || '(blank)'))));
+      review.replaceChildren(el('h2', 'Check before saving'), changes.length ? list : el('p', 'Nothing has changed.'));
+      [...new Set(['composer', 'composer2', 'arranger', 'arranger2', 'publisher']
+        .filter(k => values[k] && !names.includes(values[k])).map(k => values[k]))].forEach(name => {
+        const close = names.filter(n => plain(n).slice(0, 5) === plain(name).slice(0, 5));
+        review.append(el('p', 'New name: ' + name + (close.length ? '. Similar to: ' + close.join('; ') : '')));
+      });
+      if (piece && ['divisi', 'solo', 'ensemble', 'orchestra'].some(k => values[k] !== before(k))) {
+        review.append(el('p', 'If the voicing group or accompaniment type changes, this piece gets a new reference number and the old one is retired.'));
+      }
+      if (changes.length) {
+        const save = button('Save', () => send(values, false));
+        save.className = 'primary';
+        review.append(save);
+      }
+      review.append(button('Back to the form', backToForm));
+      form.hidden = true;
+      window.scrollTo(0, 0);
+    }
+
+    const next = button('Check and save', goReview);
+    next.className = 'primary';
+    const cancel = button('Cancel', () => {
+      const values = read();
+      const dirty = FIELDS.some(([key]) => values[key] !== before(key));
+      if (dirty && cancel.textContent === 'Cancel') cancel.textContent = 'Tap again to discard your entries';
+      else closeEditor();
+    });
+    const actions = el('div', '', 'actions');
+    actions.append(next, cancel);
+    form.append(actions);
+    form.addEventListener('input', () => cancel.textContent = 'Cancel');
+    box.replaceChildren(el('h2', piece ? 'Edit: ' + piece.title : 'Add a piece'), form, review, message);
+    if (piece) box.firstChild.after(el('p', piece.ref, 'meta'));
+    $('finder').hidden = true;
+    box.hidden = false;
+    window.scrollTo(0, 0);
+  }
+</script>
+
+  <script>
+  // Repertoire Finder screen
+  function showPage(page) {
+    $('editor').hidden = true;
+    $('subs').hidden = page !== 'subs';
+    if (page !== 'subs') $('subs').replaceChildren();
+    $('tabSubs').setAttribute('aria-current', page === 'subs');
+    $('finder').hidden = page === 'sources';
+    $('sources').hidden = page !== 'sources';
+    $('tabFinder').setAttribute('aria-current', page === 'finder');
+    $('tabPublic').setAttribute('aria-current', page === 'public');
+    $('tabSources').setAttribute('aria-current', page === 'sources');
+  }
+
+  let sources = null, warned = '';
+  const shortLink = url => url.replace(/^https?:\/\/(www\.)?/i, '').replace(/\/$/, '');
+
+  function sourceList(title, entries) {
+    const find = plain($('sourceFind').value);
+    const shown = entries.filter(s => plain(s.name + ' ' + s.url).includes(find));
+    const box = el('div'), list = el('ul');
+    shown.forEach(s => {
+      const item = el('li'), a = el('a');
+      // names without a link open a web search instead
+      a.href = /^https?:/i.test(s.url) ? s.url : 'https://www.google.com/search?q=' + encodeURIComponent(s.name + ' choral music');
+      a.rel = 'noopener';
+      a.append(el('span', s.name === s.url ? shortLink(s.url) : s.name), el('span', s.url ? 'Visit ↗' : 'Search the web ↗'));
+      item.append(a);
+      list.append(item);
+    });
+    box.append(el('h3', title + ' (' + shown.length + ')'), shown.length ? list : el('p', 'None found.'));
+    return box;
+  }
+
+  function drawSources() {
+    if (!sources) return;
+    $('sourceLists').replaceChildren(sourceList('Composers', sources.composer), sourceList('Publishers', sources.publisher));
+  }
+
+  function loadSources() {
+    $('sourceLists').replaceChildren(el('p', 'Loading…'));
+    Api.getSources().then(data => { sources = data; drawSources(); })
+      .catch(error => $('sourceLists').replaceChildren(el('p', 'Could not load: ' + error.message, 'error'), act('Try again', loadSources)));
+  }
+
+  function openSources() {
+    showPage('sources');
+    if (!sources) loadSources();
+  }
+
+  function saveSource() {
+    const request = { kind: $('sourceKind').value, name: $('sourceName').value.trim(), link: $('sourceLink').value.trim() };
+    const say = (text, bad) => {
+      $('sourceMessage').textContent = text;
+      $('sourceMessage').className = bad ? 'error' : '';
+    };
+    // both boxes are required; each problem shows beside its box
+    const problems = {
+      sourceName: !request.name ? 'Enter a name.' : /^https?:\/\//i.test(request.name) ? 'Type a name here, not a web address.' : '',
+      sourceLink: !request.link ? 'Enter a web link.' : !/^https?:\/\/\S+$/i.test(request.link) ? 'The link must start with http and have no spaces.' : ''
+    };
+    Object.entries(problems).forEach(([id, problem]) => {
+      $('e_' + id).textContent = problem;
+      $(id).setAttribute('aria-invalid', !!problem);
+    });
+    const first = Object.keys(problems).find(id => problems[id]);
+    if (first) {
+      say('');
+      return $(first).focus();
+    }
+    // warn once if it is already on the other list
+    const other = request.kind === 'composer' ? 'publisher' : 'composer';
+    const key = text => plain(shortLink(text));
+    const twin = sources && sources[other].some(s => (request.link && key(s.url) === key(request.link)) || (request.name && key(s.name) === key(request.name)));
+    const signature = JSON.stringify(request);
+    if (twin && warned !== signature) {
+      warned = signature;
+      return say('This is already under ' + (other === 'composer' ? 'Composers' : 'Publishers') + '. Tap Add again if you want it in both.', true);
+    }
+    say('Saving…');
+    $('sourceSave').disabled = true;
+    Promise.resolve().then(() => Api.addSource(request)).then(result => {
+      if (result.error) return say(result.error, true);
+      sources = result.sources;
+      drawSources();
+      $('sourceName').value = $('sourceLink').value = '';
+      say('✓ Added.');
+    }).catch(error => say('Not saved: ' + error.message, true))
+      .finally(() => $('sourceSave').disabled = false);
+  }
+
+  $('sourceFind').addEventListener('input', drawSources);
+  $('tabFinder').addEventListener('click', () => { showPage('finder'); setMode(false); });
+  $('tabPublic').addEventListener('click', () => { showPage('public'); setMode(true); });
+  $('tabSources').addEventListener('click', openSources);
+  $('sourceSave').addEventListener('click', saveSource);
+</script>
+<script>
+  // ===== A user's own library =====
+  function applyMine(p, entry) {
+    p.mine = entry || null;
+    const e = entry || {};
+    Object.assign(p, { library: e.copies || '', link: e.link || '', recentScore: e.annotated || '', tags: e.tags || '', remarks: e.remarks || '' });
+  }
+  const myTags = list => [...new Set(list.flatMap(p => splitList(p.tags)))].sort();
+
+  function startUser() {
+    isUser = true;
+    mineOnly = false;
+    const fetchAll = Api.getCatalogue;
+    Api.getCatalogue = () => fetchAll().then(data => {
+      data.pieces.forEach(p => applyMine(p, data.mine[p.ref]));
+      data.lists.tags = myTags(data.pieces);
+      return data;
+    });
+    // both tabs use the data already loaded
+    setMode = browse => { mineOnly = !browse; openRow = null; show(); };
+    $('add').hidden = true;
+    $('sourceAdd').hidden = true;
+    $('tabPublic').textContent = 'Browse';
+    $('tabSubs').textContent = 'Submit a piece';
+    $('tabFinder').setAttribute('aria-current', 'false');
+    $('tabPublic').setAttribute('aria-current', 'true');
+  }
+
+  function mineForm(p) {
+    const box = el('details', '', 'part'), e = p.mine || {}, inputs = {};
+    box.append(el('summary', p.mine ? 'Edit my copy' : '+ Add to my library'));
+    const set = el('fieldset');
+    set.append(el('legend', 'Copies I have'));
+    const ticks = LIBRARY.map(name => {
+      const line = tick(name, name);
+      line.firstChild.checked = splitList(e.copies).includes(name);
+      set.append(line);
+      return line.firstChild;
+    });
+    box.append(set);
+    [['link', 'Link to my copy'], ['annotated', 'Link to my annotated score'], ['tags', 'My tags, separated by commas'], ['remarks', 'My remarks']].forEach(([key, label]) => {
+      const wrap = el('label', label, 'field');
+      inputs[key] = el('input');
+      inputs[key].value = e[key] || '';
+      wrap.append(inputs[key]);
+      box.append(wrap);
+    });
+    const message = el('p');
+    message.setAttribute('role', 'status');
+    const done = entry => {
+      applyMine(p, entry);
+      lists.tags = myTags(pieces);
+      refreshFilters();
+      show();
+    };
+    const send = job => {
+      message.textContent = 'Saving…';
+      box.querySelectorAll('button').forEach(b => b.disabled = true);
+      job().then(done).catch(error => {
+        message.textContent = 'Not saved: ' + error.message;
+        box.querySelectorAll('button').forEach(b => b.disabled = false);
+      });
+    };
+    const save = act('Save', () => {
+      const entry = { ref: p.ref, copies: ticks.filter(t => t.checked).map(t => t.value).join(', ') };
+      Object.keys(inputs).forEach(k => entry[k] = inputs[k].value.trim());
+      send(() => Api.saveMine(entry));
+    });
+    save.className = 'primary';
+    box.append(save);
+    if (p.mine) {
+      const remove = act('Remove from my library', () => {
+        if (remove.textContent === 'Remove from my library') remove.textContent = 'Tap again to remove';
+        else send(() => Api.removeMine(p.ref));
+      });
+      box.append(remove);
+    }
+    box.append(message);
+    return box;
+  }
+</script>
+<script>
+  // ===== Submit a piece (users) and review submissions (owner) =====
+  // the same fields as your own form, without the personal ones
+  const PERSONAL = ['link', 'recentScore', 'favoriteScore', 'library', 'remarks', 'tags', 'collection'];
+  const SUB_LABELS = { title: 'Title (required)', composer: 'Composer (required), as SURNAME, Given', divisi: 'Voicing (required), such as SATB',
+    buyPhysical: 'Buy physical copy (link)', buyDigital: 'Buy digital copy (link)', store1: 'Free copy (link from any website)' };
+
+  function subForm(start) {
+    const box = el('div'), inputs = {}, before = key => String((start && start[key]) || '');
+    const sections = SECTIONS.map(([heading, fields]) => [heading === 'Links' ? 'Links (optional)' : heading === 'Your library and notes' ? 'Note to the approver' : heading,
+      heading === 'Your library and notes' ? [['note', 'Anything the approver should know']] : fields.filter(f => !PERSONAL.includes(f[0]) && f[0] !== 'store2')]);
+    sections.forEach(([heading, fields], index) => {
+      const part = el('details', '', 'part');
+      part.open = index === 0;
+      part.append(el('summary', heading));
+      box.append(part);
+      if (heading.startsWith('Voice ranges')) {
+        Object.keys(PARTS).forEach(p => part.append(rangeRow(p, before, inputs, {})));
+        return;
+      }
+      fields.forEach(([key, label, kind]) => {
+        const name = SUB_LABELS[key] || label;
+        if (kind && kind.startsWith('multi:')) {
+          const set = el('fieldset');
+          set.append(el('legend', name));
+          const ticks = lists[kind.slice(6)].map(item => {
+            const line = tick(item, item);
+            line.firstChild.checked = splitList(before(key)).includes(item);
+            set.append(line);
+            return line.firstChild;
+          });
+          inputs[key] = () => ticks.filter(t => t.checked).map(t => t.value).join(', ');
+          part.append(set);
+          return;
+        }
+        const wrap = el('label', name, 'field');
+        const choices = { key: KEYS, stars: LEVELS, type: TYPES, size: SIZES }[kind];
+        const input = el(choices ? 'select' : 'input');
+        if (choices) ['', ...choices].forEach(c => input.add(new Option(c ? (kind === 'stars' ? stars(c) : c) : 'Not known', c)));
+        input.value = before(key);
+        inputs[key] = () => input.value.trim();
+        wrap.append(input);
+        part.append(wrap);
+      });
+    });
+    return { box, read: () => Object.fromEntries(Object.entries(inputs).map(([k, read]) => [k, read()])) };
+  }
+
+  function pdfPicker() {
+    const box = el('div'), file = el('input'), allowed = tick('I am allowed to share this file with the approver (my own work, public domain, or I have permission).', 'yes');
+    file.type = 'file';
+    file.accept = 'application/pdf';
+    const label = el('label', 'PDF of the piece (required, up to 10 MB). The score, or at least its cover and first page. Only the approver sees it, and it is deleted after the decision.', 'field');
+    label.append(file);
+    box.append(label, allowed);
+    const read = () => new Promise((resolve, reject) => {
+      const chosen = file.files[0];
+      if (!chosen) return resolve(null);
+      if (!allowed.firstChild.checked) return reject(new Error('Tick the box to confirm you may share the PDF.'));
+      if (chosen.size > 10 * 1024 * 1024) return reject(new Error('The PDF must be 10 MB or less.'));
+      const reader = new FileReader();
+      reader.onload = () => resolve({ data: reader.result.split(',')[1] });
+      reader.onerror = () => reject(new Error('The file could not be read.'));
+      reader.readAsDataURL(chosen);
+    });
+    return { box, read };
+  }
+
+  // runs one server call, showing errors or likely duplicates without losing what was typed
+  function run_(button, message, job, retry, done) {
+    button.disabled = true;
+    message.replaceChildren(el('p', 'Sending…'));
+    job().then(result => {
+      button.disabled = false;
+      if (result.errors) message.replaceChildren(...result.errors.map(e => el('p', e, 'error')));
+      else if (result.duplicates) message.replaceChildren(el('p', 'This may already be in the database:'),
+        ...result.duplicates.map(d => el('p', d)), act('It is a different version: continue', retry));
+      else done(result);
+    }).catch(error => {
+      button.disabled = false;
+      message.replaceChildren(el('p', 'Not sent: ' + error.message, 'error'));
+    });
+  }
+
+  function openSubs() {
+    showPage('subs');
+    const box = $('subs');
+    box.replaceChildren(el('p', 'Loading…'));
+    (isUser ? Api.mySubmissions() : Api.listSubmissions()).then(list => isUser ? drawSubmit(list) : drawReview(list))
+      .catch(error => box.replaceChildren(el('p', 'Could not load: ' + error.message, 'error'), act('Try again', openSubs)));
+  }
+
+  function drawSubmit(list, notice) {
+    const form = subForm(), message = el('div');
+    message.setAttribute('role', 'status');
+    const pdf = pdfPicker();
+    const send = confirmed => run_(button, message, () => pdf.read().then(file => Api.submitPiece(form.read(), file, confirmed)), () => send(true),
+      () => Api.mySubmissions().then(next => drawSubmit(next, '✓ Sent for approval.')));
+    const button = act('Send for approval', () => send(false));
+    button.className = 'primary';
+    const mine = list.slice().reverse().map(s => el('p', s.title + ' · ' + s.status + (s.ref ? ' · ' + s.ref : '') + (s.reason ? ' · ' + s.reason : '')));
+    $('subs').replaceChildren(el('h2', 'Submit a piece'), el('p', notice || 'Share a piece that is not in the database yet.'),
+      form.box, pdf.box, button, message, el('h3', 'My submissions'), ...(mine.length ? mine : [el('p', 'None yet.')]));
+  }
+
+  // fetches the file through the site, then offers to view or download it
+  function pdfViewer(s) {
+    const box = el('div', '', 'actions');
+    const get = act('Load the PDF', () => {
+      get.disabled = true;
+      get.textContent = 'Loading…';
+      Api.getSubmissionPdf(s.id).then(result => {
+        const bytes = Uint8Array.from(atob(result.data), c => c.charCodeAt(0));
+        const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
+        const view = el('a', 'View PDF', 'button primary'), save = el('a', 'Download PDF', 'button');
+        view.href = save.href = url;
+        view.target = '_blank';
+        save.download = s.title + '.pdf';
+        box.replaceChildren(view, save);
+      }).catch(error => {
+        get.disabled = false;
+        get.textContent = 'Could not load (' + error.message + '). Try again';
+      });
+    });
+    box.append(get);
+    return box;
+  }
+
+  function drawReview(list, notice) {
+    const cards = list.map(s => {
+      const card = el('details', '', 'part'), form = subForm(s), message = el('div'), reason = el('input');
+      card.append(el('summary', s.title + ' · ' + s.composer), el('p', 'From ' + s.email + ' on ' + s.submitted, 'meta'));
+      reason.setAttribute('aria-label', 'Reason for rejecting');
+      reason.placeholder = 'Reason, needed to reject';
+      const decide = (button, approve, confirmed) => run_(button, message,
+        () => Api.decideSubmission({ id: s.id, approve, confirmed, reason: reason.value, values: form.read() }),
+        () => decide(button, approve, true),
+        result => Api.listSubmissions().then(next => {
+          drawReview(next, approve ? '✓ Approved as ' + result.ref : 'Rejected.');
+          if (approve) Api.getCatalogue().then(data => { pieces = prepare(data.pieces); lists = data.lists; refreshFilters(); show(); });
+        }));
+      const yes = act('Approve', () => decide(yes, true, false)), no = act('Reject', () => decide(no, false, false));
+      yes.className = 'primary';
+      if (s.fileId) card.append(pdfViewer(s));
+      card.append(form.box, yes, reason, no, message);
+      return card;
+    });
+    $('subs').replaceChildren(el('h2', 'Waiting for approval (' + list.length + ')'), el('p', notice || ''), ...cards);
+  }
+
+  $('tabSubs').addEventListener('click', openSubs);
+</script>
+<script>
+  // Nothing loads until the server has confirmed who you are
+  let credential = '';
+  function enter(user) {
+    $('gate').hidden = true;
+    $('app').hidden = false;
+    $('who').textContent = user.name;
+    if (user.role !== 'owner') startUser();
+    load();
+  }
+  function signIn(accepted) {
+    $('gateMessage').textContent = 'Checking…';
+    call('signIn', credential, accepted).then(user => {
+      if (user.needsAccept) {
+        $('gateMessage').textContent = 'Welcome, ' + user.name + '.';
+        $('notice').hidden = false;
+        return;
+      }
+      session = user.session;
+      sessionStorage.setItem('session', session);
+      enter(user);
+    }).catch(error => $('gateMessage').textContent = error.message);
+  }
+  $('join').addEventListener('click', () => $('agree').checked ? signIn(true) : $('gateMessage').textContent = 'Tick the box to continue.');
+  $('signOut').addEventListener('click', () => {
+    const leave = () => { sessionStorage.removeItem('session'); if (window.google) google.accounts.id.disableAutoSelect(); location.reload(); };
+    call('signOut').then(leave, leave);
   });
-  if (old && !changed.length) return { errors: ['Nothing was changed.'] };
-  var lists = readLists_();
-  var errors = validate_(values, changed, lists);
-  if (errors.length) return { errors: errors };
-
-  var identity = ['title', 'composer', 'composer2', 'arranger', 'arranger2', 'divisi', 'publisher'];
-  if (!request.confirmed && changed.some(function (f) { return identity.indexOf(f) !== -1; })) {
-    var likely = findDuplicates_(values, pieces, old ? old.row : 0);
-    if (likely.length) return { duplicates: likely };
-  }
-
-  var row = old && old.row;
-  if (!row) { // first row with no title and no number
-    var cells = database.getRange(1, 1, database.getMaxRows(), column_('title')).getDisplayValues();
-    for (var i = CONFIG.FIRST_DATA_ROW - 1; i < cells.length && !row; i++) {
-      if (!cells[i][column_('title') - 1] && !cells[i][column_('ref') - 1]) row = i + 1;
-    }
-    if (!row) return { errors: ['The sheet has no empty row left.'] };
-  }
-
-  addNewItems_(values, changed, lists);
-  var log = logTab_();
-  var cell = function (f) { return database.getRange(row, column_(f)); };
-  var ref = old ? old.ref : '', newRef = ref;
-  try {
-    changed.forEach(function (f) { write_(cell(f), values[f]); });
-    SpreadsheetApp.flush(); // lets the sheet's own formulas work out voicing and accompaniment
-    var family = cell('voicing').getDisplayValue(), type = cell('accompaniment').getDisplayValue();
-    if (!family || !type) throw new Error('Row ' + row + ' is missing its (Don\'t Touch) formulas.');
-    var prefix = type + '-' + family + '-';
-    if (ref.indexOf(prefix) !== 0) {
-      newRef = nextRef_(prefix, database, log);
-      write_(cell('ref'), newRef);
-      SpreadsheetApp.flush();
-    }
-  } catch (error) { // put everything back
-    changed.forEach(function (f) { write_(cell(f), old ? old[f] : ''); });
-    write_(cell('ref'), ref);
-    throw error;
-  }
-
-  var who = CURRENT_EMAIL, when = new Date();
-  var entry = function (action, field, before, after) {
-    log.appendRow([when, who, action, "'" + newRef, field, "'" + before, "'" + after]);
+  window.onload = () => {
+    if (session) call('me').then(enter).catch(error => $('gateMessage').textContent = error.message);
+    if (!window.google) { $('gateMessage').textContent = 'Google sign-in did not load.'; return; }
+    google.accounts.id.initialize({ client_id: CLIENT_ID, callback: reply => { credential = reply.credential; signIn(false); } });
+    google.accounts.id.renderButton($('button'), { theme: 'outline', size: 'large' });
   };
-  if (!old) entry('Added', 'title', '', values.title);
-  else changed.forEach(function (f) { entry('Edited', f, old[f], values[f]); });
-  if (old && newRef !== ref) {
-    entry('Renumbered (formerly ' + ref + ')', 'ref', ref, newRef);
-    moveLibraryRefs_(ref, newRef);
-  }
-  return { ref: newRef, formerly: newRef !== ref ? ref : '' };
-}
-
-// Repertoire Finder: composers in column A, publishers in column B of "Repertoire Finding".
-var SOURCES_TAB = 'Repertoire Finding';
-
-function readSources_() {
-  var tab = getTab_(SOURCES_TAB);
-  var count = Math.max(tab.getLastRow() - 1, 1);
-  var rows = tab.getRange(2, 1, count, 2).getRichTextValues();
-  var list = function (col) {
-    return rows.map(function (row) {
-      var cell = row[col];
-      var text = cell ? cell.getText().trim() : '';
-      var url = (cell && cell.getLinkUrl()) || (/^https?:\/\//i.test(text) ? text : '');
-      return { name: text, url: url };
-    }).filter(function (s) { return s.name; });
-  };
-  return { composer: list(0), publisher: list(1) };
-}
-
-// "https://www.Site.com/" and "site.com" count as the same entry
-function sameKey_(text) {
-  return String(text || '').toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/\/+$/, '').trim();
-}
-
-function getSources() {
-  return readSources_();
-}
-
-function addSource(request) {
-  var lock = LockService.getScriptLock();
-  lock.waitLock(20000);
-  try {
-    var kind = request.kind === 'publisher' ? 'publisher' : 'composer';
-    var name = String(request.name || '').trim(), link = String(request.link || '').trim();
-    if (!name || !link) return { error: 'Enter both a name and a web link.' };
-    if (/^https?:\/\//i.test(name)) return { error: 'Type a name in the Name box, not a web address.' };
-    if (!/^https?:\/\/\S+$/i.test(link)) return { error: 'The link must start with http and have no spaces.' };
-    if (/^[=+\-@]/.test(name)) return { error: 'A name cannot start with = + - or @.' };
-    var taken = readSources_()[kind].some(function (s) {
-      return (link && sameKey_(s.url) === sameKey_(link)) || (name && sameKey_(s.name) === sameKey_(name));
-    });
-    if (taken) return { error: 'That is already on the list.' };
-
-    var tab = getTab_(SOURCES_TAB);
-    var column = kind === 'composer' ? 1 : 2;
-    var cells = tab.getRange(1, column, tab.getMaxRows(), 1).getDisplayValues();
-    var row = 2;
-    while (row <= cells.length && cells[row - 1][0].trim()) row++;
-    if (row > cells.length) return { error: 'The tab has no empty row left.' };
-
-    var text = SpreadsheetApp.newRichTextValue().setText(name || link);
-    if (link) text.setLinkUrl(link);
-    tab.getRange(row, column).setRichTextValue(text.build());
-    logTab_().appendRow([new Date(), CURRENT_EMAIL, 'Added ' + kind, '', SOURCES_TAB, '', "'" + [name, link].filter(String).join(' ')]);
-    return { sources: readSources_() };
-  } finally {
-    lock.releaseLock();
-  }
-}
-
-// The one thing the website can ask the server for
-function getCatalogue() {
-  return { pieces: readPieces_(), lists: readLists_() };
-}
-
-// Add (no original) or edit (with original). Only one save runs at a time.
-function savePiece(request) {
-  var lock = LockService.getScriptLock();
-  lock.waitLock(20000);
-  try {
-    return save_(request);
-  } finally {
-    lock.releaseLock();
-  }
-}
-
-// Public search: personal details are removed here, before anything is sent
-var PRIVATE_FIELDS = ['link', 'permission', 'recentScore', 'favoriteScore', 'remarks', 'library', 'tags', 'collection'];
-
-function getPublicCatalogue() {
-  var data = getCatalogue();
-  data.pieces.forEach(function (piece) {
-    PRIVATE_FIELDS.forEach(function (field) { delete piece[field]; });
-  });
-  // never pass on a private Drive address, wherever it was typed
-  data.pieces.forEach(function (piece) {
-    Object.keys(piece).forEach(function (f) {
-      if (typeof piece[f] === 'string') piece[f] = piece[f].replace(/https?:\/\/(drive|docs)\.google\.com\S*/g, '').trim();
-    });
-  });
-  data.lists.tags = [];
-  return data;
-}
-
-// ===== Personal libraries: each person only ever receives their own rows =====
-var COPY_TYPES = ['Paper', 'Booklet', 'Complete book', 'Digital copy'];
-var LIBRARY_COLUMNS = ['ref', 'copies', 'link', 'annotated', 'tags', 'remarks']; // columns B to G
-
-function librariesTab_() {
-  var book = SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID);
-  var tab = book.getSheetByName('Libraries');
-  if (!tab) {
-    tab = book.insertSheet('Libraries');
-    tab.appendRow(['Email', 'Reference No.', 'Copies', 'Copy link', 'Annotated link', 'Tags', 'Remarks', 'Updated']);
-  }
-  return tab;
-}
-
-function libraryRows_() {
-  var tab = librariesTab_();
-  return tab.getRange(1, 1, tab.getLastRow(), 7).getDisplayValues();
-}
-
-function myLibrary_() {
-  var mine = {};
-  libraryRows_().forEach(function (row) {
-    if (row[0].toLowerCase() !== CURRENT_EMAIL) return;
-    var entry = {};
-    LIBRARY_COLUMNS.forEach(function (name, i) { entry[name] = row[i + 1]; });
-    mine[entry.ref] = entry;
-  });
-  return mine;
-}
-
-function findMine_(ref) {
-  var rows = libraryRows_();
-  for (var i = 1; i < rows.length; i++) {
-    if (rows[i][0].toLowerCase() === CURRENT_EMAIL && rows[i][1] === ref) return i + 1;
-  }
-  return 0;
-}
-
-function saveMine(sent) {
-  var entry = {};
-  LIBRARY_COLUMNS.forEach(function (name) { entry[name] = String(sent[name] || '').trim(); });
-  if (!readPieces_().some(function (p) { return p.ref === entry.ref; })) throw new Error('That piece is not in the database.');
-  if (entry.copies && !entry.copies.split(', ').every(function (c) { return COPY_TYPES.indexOf(c) !== -1; })) throw new Error('Choose copies from the list.');
-  [entry.link, entry.annotated].forEach(function (value) {
-    if (value && !value.split(/\s+/).every(function (u) { return /^https?:\/\/\S+$/i.test(u); })) throw new Error('Links must start with http.');
-  });
-  if (entry.tags.length > 200 || entry.remarks.length > 1000 || entry.link.length > 1000 || entry.annotated.length > 1000) throw new Error('One of your entries is too long.');
-  var lock = LockService.getScriptLock();
-  lock.waitLock(20000);
-  try {
-    var tab = librariesTab_();
-    var row = findMine_(entry.ref) || tab.getLastRow() + 1;
-    var values = [CURRENT_EMAIL].concat(LIBRARY_COLUMNS.map(function (n) { return entry[n]; }));
-    values.forEach(function (v, i) { write_(tab.getRange(row, i + 1), v); });
-    tab.getRange(row, 8).setValue(new Date());
-  } finally {
-    lock.releaseLock();
-  }
-  return entry;
-}
-
-function removeMine(ref) {
-  var lock = LockService.getScriptLock();
-  lock.waitLock(20000);
-  try {
-    var row = findMine_(String(ref));
-    if (row) librariesTab_().deleteRow(row);
-  } finally {
-    lock.releaseLock();
-  }
-  return null;
-}
-
-// keeps everyone's library attached when a piece gets a new reference number
-function moveLibraryRefs_(from, to) {
-  var tab = librariesTab_();
-  libraryRows_().forEach(function (row, i) {
-    if (row[1] === from) write_(tab.getRange(i + 1, 2), to);
-  });
-}
-
-// ===== Submissions: users propose, the owner approves =====
-var SUB_FIELDS = ['title', 'composer', 'composer2', 'arranger', 'arranger2', 'divisi', 'key', 'duration', 'difficulty',
-  'sLow', 'sHigh', 'aLow', 'aHigh', 'tLow', 'tHigh', 'bLow', 'bHigh', 'workType', 'details', 'size', 'publisher', 'year',
-  'language', 'textSource', 'solis', 'solo', 'ensemble', 'orchestra', 'purpose', 'themes', 'buyPhysical', 'buyDigital', 'store1', 'note'];
-var SUB_TAB = 'Piece Submissions';
-var MAX_PDF_MB = 10;
-
-function subsTab_() {
-  var book = SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID);
-  var tab = book.getSheetByName(SUB_TAB);
-  if (!tab) {
-    tab = book.insertSheet(SUB_TAB);
-    tab.appendRow(['ID', 'Email', 'Submitted', 'Status', 'Reason', 'Reference No.', 'Title', 'Composer', 'All details', 'PDF file']);
-  }
-  return tab;
-}
-
-function readSubs_() {
-  var tab = subsTab_();
-  return tab.getRange(1, 1, tab.getLastRow(), 10).getDisplayValues().slice(1).map(function (r, i) {
-    return Object.assign(JSON.parse(r[8] || '{}'),
-      { row: i + 2, id: r[0], email: r[1], submitted: r[2], status: r[3], reason: r[4], ref: r[5], fileId: r[9] });
-  });
-}
-
-function cleanSub_(sent) {
-  var s = {};
-  SUB_FIELDS.forEach(function (f) { s[f] = String(sent[f] || '').trim(); });
-  s.divisi = s.divisi.toUpperCase();
-  var filled = SUB_FIELDS.filter(function (f) { return f !== 'note' && s[f]; });
-  var errors = validate_(s, filled, readLists_()); // same rules as your own form
-  if (/(drive|docs)\.google\.com/i.test(SUB_FIELDS.map(function (f) { return s[f]; }).join(' '))) errors.push('Personal Drive links cannot be shared.');
-  return { values: s, errors: errors };
-}
-
-// Saved privately in your Drive, for checking only
-function savePdf_(pdf, title) {
-  var bytes = Utilities.base64Decode(pdf.data);
-  if (bytes.length > MAX_PDF_MB * 1024 * 1024 || String.fromCharCode.apply(null, bytes.slice(0, 4)) !== '%PDF') return null;
-  var folders = DriveApp.getFoldersByName('JubiGlee submissions');
-  var folder = folders.hasNext() ? folders.next() : DriveApp.createFolder('JubiGlee submissions');
-  return folder.createFile(Utilities.newBlob(bytes, 'application/pdf', title.slice(0, 80) + '.pdf')).getId();
-}
-
-function submitPiece(sent, pdf, confirmed) {
-  var checked = cleanSub_(sent), s = checked.values;
-  if (!pdf) checked.errors.push('Attach a PDF of the piece.');
-  if (checked.errors.length) return { errors: checked.errors };
-  if (!confirmed) {
-    var likely = findDuplicates_(s, readPieces_(), 0);
-    if (likely.length) return { duplicates: likely };
-  }
-  var lock = LockService.getScriptLock();
-  lock.waitLock(30000);
-  try {
-    if (readSubs_().filter(function (x) { return x.email === CURRENT_EMAIL && x.status === 'Pending'; }).length >= 20) {
-      return { errors: ['You have 20 pieces waiting. Please wait for those first.'] };
-    }
-    var fileId = savePdf_(pdf, s.title);
-    if (fileId === null) return { errors: ['The file must be a PDF of ' + MAX_PDF_MB + ' MB or less.'] };
-    var tab = subsTab_(), row = tab.getLastRow() + 1;
-    [Utilities.getUuid(), CURRENT_EMAIL, new Date().toISOString().slice(0, 10), 'Pending', '', '', s.title, s.composer, JSON.stringify(s), fileId]
-      .forEach(function (v, i) { write_(tab.getRange(row, i + 1), v); });
-  } finally {
-    lock.releaseLock();
-  }
-  return { sent: true };
-}
-
-function mySubmissions() {
-  return readSubs_().filter(function (s) { return s.email === CURRENT_EMAIL; })
-    .map(function (s) { delete s.fileId; return s; });
-}
-
-function listSubmissions() {
-  return readSubs_().filter(function (s) { return s.status === 'Pending'; });
-}
-
-function decideSubmission(request) {
-  var lock = LockService.getScriptLock();
-  lock.waitLock(30000);
-  try {
-    var sub = readSubs_().filter(function (s) { return s.id === request.id; })[0];
-    if (!sub || sub.status !== 'Pending') return { errors: ['That submission has already been decided.'] };
-    var tab = subsTab_(), ref = '', reason = String(request.reason || '').trim().slice(0, 500);
-    if (request.approve) {
-      var checked = cleanSub_(request.values);
-      if (checked.errors.length) return { errors: checked.errors };
-      delete checked.values.note;
-      var result = save_({ original: null, values: checked.values, confirmed: request.confirmed });
-      if (result.errors || result.duplicates) return result;
-      ref = result.ref;
-    } else if (!reason) {
-      return { errors: ['Give a reason so the person knows why.'] };
-    }
-    write_(tab.getRange(sub.row, 4), request.approve ? 'Approved' : 'Rejected');
-    write_(tab.getRange(sub.row, 5), reason);
-    write_(tab.getRange(sub.row, 6), ref);
-    if (sub.fileId) { // the reference copy is no longer needed
-      DriveApp.getFileById(sub.fileId).setTrashed(true);
-      write_(tab.getRange(sub.row, 10), '');
-    }
-    return { ref: ref };
-  } finally {
-    lock.releaseLock();
-  }
-}
-
-function getSubmissionPdf(id) {
-  var sub = readSubs_().filter(function (s) { return s.id === id; })[0];
-  if (!sub || !sub.fileId) throw new Error('There is no PDF for this submission.');
-  return { data: Utilities.base64Encode(DriveApp.getFileById(sub.fileId).getBlob().getBytes()) };
-}
+</script>
+<script src="https://accounts.google.com/gsi/client" async></script>
+</body>
+</html>
