@@ -95,7 +95,7 @@ fieldset{border:1px solid var(--line);border-radius:12px;margin:12px 0}
     <p>Sign in to browse the choral repertoire.</p>
     <div id="button"></div>
     <div id="notice" hidden>
-      <p><b>Privacy notice.</b> Choral Works Database stores your name, your email, what you save in your library and the pieces you submit. It also stores a PDF you submit for checking, which is moved to the trash after the decision. It uses these only to run this site. The site owner can see all of it; other users cannot see your library. To have your account and data deleted, ask the person who invited you. If you are under 18, ask a parent or teacher before joining.</p>
+      <p><b>Privacy notice.</b> Choral Works Database stores your name, your email, what you save in your library and the pieces you submit. It also stores a PDF you submit for checking, which is moved to the trash after the decision. It uses these only to run this site. The site owner can see all of it, and admins can see what you submit; other users cannot see your library. To have your account and data deleted, ask the person who invited you. If you are under 18, ask a parent or teacher before joining.</p>
       <p><label><input type="checkbox" id="agree"> I agree</label></p>
       <p><button id="join" type="button" class="primary">Create my account</button></p>
     </div>
@@ -109,6 +109,7 @@ fieldset{border:1px solid var(--line);border-radius:12px;margin:12px 0}
   <label class="field">Your role, such as conductor or singer <input id="pRole"></label>
   <p id="pMessage" role="status"></p>
   <button id="pSave" type="button" class="primary">Save</button><button id="signOut" type="button">Sign out</button><button id="pClose" type="button">Close</button>
+  <div id="pAdmins" hidden><h3>Admins</h3><p class="meta">Admins can approve submissions. People appear here after they first sign in.</p><div id="pUsers"></div></div>
   <p><button id="pDelete" type="button">Delete my account</button></p>
 </dialog>
 <main id="app" hidden>
@@ -190,7 +191,7 @@ fieldset{border:1px solid var(--line);border-radius:12px;margin:12px 0}
     saveMine: entry => call('saveMine', entry), removeMine: ref => call('removeMine', ref),
     submitPiece: (values, pdf, ok) => call('submitPiece', values, pdf, ok), mySubmissions: () => call('mySubmissions'),
     listSubmissions: () => call('listSubmissions'), decideSubmission: request => call('decideSubmission', request),
-    getProfile: () => call('getProfile'), saveProfile: p => call('saveProfile', p), deleteAccount: () => call('deleteAccount'), getSubmissionPdf: id => call('getSubmissionPdf', id)
+    getProfile: () => call('getProfile'), saveProfile: p => call('saveProfile', p), deleteAccount: () => call('deleteAccount'), listUsers: () => call('listUsers'), setRole: (email, admin) => call('setRole', email, admin), getSubmissionPdf: id => call('getSubmissionPdf', id)
   };
 </script>
   <script>
@@ -1410,12 +1411,15 @@ fieldset{border:1px solid var(--line);border-radius:12px;margin:12px 0}
 <script>
   // Nothing loads until the server has confirmed who you are
   let credential = '';
+  var isOwner = false;
   function enter(user) {
     $('gate').hidden = true;
     $('app').hidden = false;
     $('who').textContent = user.name;
     setTimeout(() => face(user.name));
     if (user.role !== 'owner') startUser();
+    isOwner = user.role === 'owner';
+    if (user.role === 'admin') $('tabSubs').hidden = false;
     load();
   }
   function signIn(accepted) {
@@ -1464,9 +1468,21 @@ fieldset{border:1px solid var(--line);border-radius:12px;margin:12px 0}
       $('avatar').replaceChildren(img);
     } else $('avatar').textContent = (name || '?').trim().charAt(0).toUpperCase();
   }
+  function drawUsers(users) {
+    $('pUsers').replaceChildren(...users.map(u => {
+      const row = el('div', '', 'row');
+      const change = act(u.admin ? 'Remove admin' : 'Make admin', () => {
+        change.disabled = true;
+        Api.setRole(u.email, !u.admin).then(drawUsers).catch(e => { change.disabled = false; note(e.message); });
+      });
+      row.append(el('b', u.name), change, el('span', u.email + (u.admin ? ' · admin' : ''), 'meta'));
+      return row;
+    }));
+    if (!users.length) $('pUsers').textContent = 'No one else has signed in yet.';
+  }
   const fill = p => { $('pEmail').textContent = p.email; $('pName').value = p.name; $('pChoir').value = p.choir; $('pRole').value = p.position; };
   const note = text => $('pMessage').textContent = text;
-  $('avatar').addEventListener('click', () => { note(''); $('profile').showModal(); $('pDelete').hidden = !isUser; Api.getProfile().then(fill).catch(e => note(e.message)); });
+  $('avatar').addEventListener('click', () => { note(''); $('profile').showModal(); $('pDelete').hidden = !isUser; $('pAdmins').hidden = !isOwner; if (isOwner) Api.listUsers().then(drawUsers).catch(e => note(e.message)); Api.getProfile().then(fill).catch(e => note(e.message)); });
   $('pClose').addEventListener('click', () => $('profile').close());
   $('pSave').addEventListener('click', () => Api.saveProfile({ name: $('pName').value, choir: $('pChoir').value, position: $('pRole').value })
     .then(p => { fill(p); face(p.name); note('✓ Saved.'); }).catch(e => note(e.message)));
