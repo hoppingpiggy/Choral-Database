@@ -7,97 +7,71 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Choral Works Database Repertoire</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
-  :root { --bg: #eef4f1; --card: #fff; --ink: #10231d; --muted: #43534d; --accent: #0b6b55; --line: #5f736b; }
-  * { box-sizing: border-box; }
-  [hidden] { display: none !important; }
-  body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.45 'Atkinson Hyperlegible', Verdana, sans-serif; }
-  main { max-width: 1280px; margin: auto; padding: 16px 16px 96px; }
-  h1 { font-size: 24px; margin: 0; }
-  h2 { font-size: 20px; }
-  header { display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between; align-items: center; margin-bottom: 12px; }
-  input, select, button { font: inherit; color: var(--ink); background: var(--card); border: 1.5px solid var(--line); border-radius: 12px; min-height: 44px; padding: 8px 12px; max-width: 100%; }
-  button { font-weight: bold; cursor: pointer; }
-  .primary, button[aria-pressed="true"], nav button[aria-current="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
-  :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
-  a { color: var(--accent); }
-  #q { width: 100%; }
-  dialog { color: var(--ink); background: var(--card); border: 1.5px solid var(--line); border-radius: 16px 16px 0 0; width: 100%; max-width: 520px; max-height: 85vh; margin: auto auto 0; overflow: auto; }
-  dialog::backdrop { background: rgba(16, 35, 29, .5); }
-  dialog button { margin: 8px 8px 0 0; }
-  #filters label, #moreFilters label, .field { display: block; margin: 10px 0; }
-  #panel select, .field input, .field select { display: block; width: 100%; }
-  summary { cursor: pointer; min-height: 44px; padding: 10px 0; }
-  #chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
-  .card { display: block; width: 100%; text-align: left; font-weight: normal; border-radius: 16px; padding: 12px 14px; margin-bottom: 10px; }
-  .card[aria-current="true"] { border: 3px solid var(--accent); }
-  .card span { display: block; font-size: 15px; }
-  .card .title { display: block; font-size: 18px; font-weight: bold; }
-  .meta { color: var(--muted); }
-  .why { color: var(--accent); }
-  dl { display: grid; grid-template-columns: 8em 1fr; gap: 6px 12px; margin: 0; }
-  #piece { background: var(--card); border: 1.5px solid var(--line); border-radius: 16px; padding: 14px; margin-top: 12px; overflow-wrap: anywhere; }
-  #piece h2 { margin: 12px 0 0; font-size: 24px; }
-  #piece h3 { font-size: 17px; border-top: 1px solid var(--line); padding-top: 12px; margin: 16px 0 8px; }
-  .versions { border: 1.5px solid var(--line); border-radius: 12px; padding: 10px; }
-  .versions button { display: block; width: 100%; text-align: left; font-weight: normal; margin-top: 8px; }
-  .actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
-  .button { display: inline-flex; align-items: center; min-height: 44px; padding: 8px 14px; border: 1.5px solid var(--line); border-radius: 12px; font-weight: bold; text-decoration: none; background: var(--card); }
-  a.button.primary { color: #fff; background: var(--accent); }
-  @media (max-width: 1099px) {
-    #finder.viewing > #q, #finder.viewing .bar, #finder.viewing .columns > :not(#piece) { display: none !important; }
-    #finder.viewing .columns { display: block; }
-  }
-  dt { font-weight: bold; }
-  dd { margin: 0; overflow-wrap: anywhere; white-space: pre-line; }
-  .range { border-bottom: 1px solid var(--line); padding: 6px 0; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; }
-  .controls { width: 100%; }
-  .dual { position: relative; height: 44px; }
-  .dual::before { content: ''; position: absolute; left: 0; right: 0; top: 19px; height: 6px; border-radius: 3px; background: var(--line); }
-  .dual input { position: absolute; left: 0; top: 0; width: 100%; height: 44px; margin: 0; padding: 0; border: 0; background: none; -webkit-appearance: none; appearance: none; pointer-events: none; }
-  .dual input::-webkit-slider-thumb { -webkit-appearance: none; pointer-events: auto; width: 30px; height: 30px; border-radius: 50%; background: var(--accent); border: 3px solid #fff; box-shadow: 0 0 0 1px var(--ink); cursor: grab; }
-  .dual input::-moz-range-thumb { pointer-events: auto; width: 24px; height: 24px; border-radius: 50%; background: var(--accent); border: 3px solid #fff; cursor: grab; }
-  .dual input:disabled { opacity: .35; }
-  .dual input:focus-visible { outline: none; }
-  .dual input:focus-visible::-webkit-slider-thumb { outline: 3px solid var(--ink); outline-offset: 2px; }
-  .dual input:focus-visible::-moz-range-thumb { outline: 3px solid var(--ink); outline-offset: 2px; }
-  .steps { display: flex; justify-content: space-between; font-size: 14px; }
-  .steps button { min-width: 44px; margin: 0 0 0 4px; }
-  .options { max-height: 220px; overflow: auto; }
-  .options .tick { display: block; }
-  .group input[type="search"] { width: 100%; }
-  input[type="checkbox"] { width: 20px; height: 20px; min-height: 0; vertical-align: middle; accent-color: var(--accent); }
-  .tick { display: inline-block; padding: 10px 14px 10px 0; }
-  fieldset { margin: 10px 0; border: 1.5px solid var(--line); border-radius: 12px; }
-  #editor { max-width: 640px; margin: auto; }
-  #editor button { margin: 4px 8px 4px 0; }
-  .part { background: var(--card); border: 1.5px solid var(--line); border-radius: 16px; padding: 0 14px; margin: 10px 0; }
-  .part summary { font-weight: bold; }
-  .field input, .field select { margin-top: 4px; }
-  .error { display: block; color: #9b1c1c; font-weight: bold; }
-  .error:empty { display: none; }
-  [aria-invalid="true"] { border: 3px solid #9b1c1c; }
-  #sources { max-width: 640px; margin: auto; }
-  #sourceFind { width: 100%; }
-  #sources ul { list-style: none; padding: 0; margin: 0; }
-  #sources li a { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; align-items: center; min-height: 44px; padding: 10px 14px; margin-bottom: 6px; background: var(--card); border: 1.5px solid var(--line); border-radius: 12px; overflow-wrap: anywhere; }
-  .bar { position: fixed; left: 0; right: 0; bottom: 0; display: flex; gap: 8px; padding: 10px 16px; background: var(--card); border-top: 1.5px solid var(--line); }
-  .bar button { flex: 1; }
-  @media (min-width: 900px) {
-    .columns { display: grid; grid-template-columns: 260px 1fr; gap: 20px; align-items: start; }
-    #panel { position: static; display: block; margin: 12px 0 0; border-radius: 16px; max-height: none; }
-    .bar { position: static; border: 0; background: none; padding: 0; margin-top: 12px; }
-    .bar #openPanel, .phone { display: none; }
-    #finder { display: flex; flex-direction: column; }
-    #q { order: -2; }
-    .bar { order: -1; margin-bottom: 0; }
-    .bar button { flex: 0 0 auto; }
-    main { padding-bottom: 24px; }
-  }
-  @media (min-width: 1100px) {
-    #finder.viewing .columns { grid-template-columns: 240px 1fr 1.2fr; }
-    #piece { position: sticky; top: 8px; max-height: calc(100vh - 16px); overflow: auto; }
-  }
+:root{--bg:#f7f8f7;--card:#fff;--ink:#14201c;--muted:#5a6862;--accent:#0b6b55;--line:#e2e7e4;--edge:#7d8a84;--soft:#eaf4f0}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif}
+main{max-width:1160px;margin:auto;padding:0 20px 48px}
+h1{font-size:17px;margin:0;letter-spacing:-.02em}h2{font-size:24px;letter-spacing:-.02em}h3{font-size:15px}
+header{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:20px;justify-content:space-between;background:var(--bg);border-bottom:1px solid var(--line);padding:10px 0;margin-bottom:24px}
+nav{display:flex;gap:4px;flex:1;justify-content:center}
+nav button{border:0;background:none;color:var(--muted);border-radius:999px}
+nav button[aria-current="true"]{background:var(--soft);color:var(--accent)}
+input,select,button,.button{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--edge);border-radius:10px;min-height:44px;padding:8px 14px;max-width:100%}
+button,.button{font-weight:600;cursor:pointer}button:disabled{opacity:.5}
+.primary,a.button.primary,button[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:#fff}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}a{color:var(--accent)}
+.button{display:inline-flex;align-items:center;text-decoration:none}
+#account{position:relative}#account summary{list-style:none;border:1px solid var(--edge);border-radius:999px;padding:8px 14px;font-weight:600}
+#account div{position:absolute;right:0;top:52px;background:var(--card);border:1px solid var(--line);border-radius:14px;box-shadow:0 12px 32px #0002;padding:14px;min-width:200px}
+#q{display:block;width:100%;max-width:720px;margin:0 auto;border-radius:999px;padding:14px 24px;font-size:16px;box-shadow:0 4px 18px #0000000f}
+.bar{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin:14px 0}
+.bar button{border-radius:999px;min-height:44px}#add{background:var(--ink);border-color:var(--ink);color:#fff}
+#chips{display:flex;flex-wrap:wrap;gap:8px}#chips button{border-radius:999px;background:var(--soft);border-color:var(--accent)}
+#status{color:var(--muted);font-weight:500}
+#results,#extra{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px}#extra{margin-bottom:14px}#extra>p,#extra>h2,#results>p{grid-column:1/-1;margin:0}
+.card{display:flex;flex-direction:column;align-items:stretch;gap:6px;text-align:left;font-weight:400;border:1px solid var(--line);border-radius:16px;padding:16px;transition:box-shadow .15s}
+.card:hover{box-shadow:0 8px 24px #00000014}.card[aria-current="true"]{border:2px solid var(--accent)}
+.card span{display:block}.card .title{font-size:17px;font-weight:700;letter-spacing:-.01em}
+.card .badges,.card .tags{display:flex;flex-wrap:wrap;gap:6px}
+.card .badge,.card .tag{font-size:12px;border-radius:999px;padding:2px 10px;background:var(--soft);color:var(--accent);font-weight:600}
+.card .tag{background:var(--bg);color:var(--muted);font-weight:500}
+.card .foot{display:flex;justify-content:space-between;gap:8px;margin-top:auto;border-top:1px solid var(--line);padding-top:10px;font-size:12px;color:var(--muted)}
+.meta{color:var(--muted)}.why{color:var(--accent);font-weight:600;font-size:13px}
+#piece{position:fixed;z-index:10;top:0;right:0;bottom:0;width:min(520px,100%);overflow:auto;background:var(--card);padding:20px 28px;box-shadow:-20px 0 60px #0003;overflow-wrap:anywhere}
+#piece h2{margin:16px 0 0;font-size:28px}#piece h3{border-top:1px solid var(--line);padding-top:16px;margin:20px 0 10px}
+dl{display:grid;grid-template-columns:9em 1fr;gap:8px 12px;margin:0}dt{color:var(--muted)}dd{margin:0;font-weight:500;white-space:pre-line;overflow-wrap:anywhere}dd.meta{font-weight:400}
+.actions{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0}.versions{background:var(--soft);border-radius:14px;padding:14px}
+.versions button{display:block;width:100%;text-align:left;font-weight:500;margin-top:8px}
+dialog{color:var(--ink);background:var(--card);border:0;border-radius:20px;width:100%;max-width:560px;max-height:86vh;overflow:auto;padding:24px;box-shadow:0 24px 80px #0004}
+dialog::backdrop{background:#0a14108c}dialog button{margin:8px 8px 0 0}
+details>summary{cursor:pointer;min-height:44px;padding:10px 0;font-weight:600}
+#filters label,#moreFilters label,.field{display:block;margin:12px 0;font-weight:500}#panel select,.field input,.field select{display:block;width:100%;margin-top:6px}
+.options{max-height:220px;overflow:auto}.tick{display:inline-block;padding:10px 14px 10px 0}.options .tick{display:block}.group input[type=search]{width:100%}
+input[type=checkbox]{width:20px;height:20px;min-height:0;vertical-align:middle;accent-color:var(--accent)}
+.range{border-bottom:1px solid var(--line);padding:8px 0;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center}.controls{width:100%}
+.dual{position:relative;height:44px}.dual::before{content:'';position:absolute;left:0;right:0;top:19px;height:6px;border-radius:3px;background:var(--line)}
+.dual input{position:absolute;left:0;top:0;width:100%;height:44px;margin:0;padding:0;border:0;background:none;appearance:none;-webkit-appearance:none;pointer-events:none}
+.dual input::-webkit-slider-thumb{-webkit-appearance:none;pointer-events:auto;width:30px;height:30px;border-radius:50%;background:var(--accent);border:3px solid #fff;box-shadow:0 0 0 1px var(--edge)}
+.dual input::-moz-range-thumb{pointer-events:auto;width:24px;height:24px;border-radius:50%;background:var(--accent);border:3px solid #fff}
+.dual input:disabled{opacity:.35}.dual input:focus-visible::-webkit-slider-thumb{outline:3px solid var(--ink)}
+.steps{display:flex;justify-content:space-between;font-size:13px}.steps button{min-width:44px;margin-left:4px}
+#editor,#subs,#sources{max-width:680px;margin:auto}
+.part{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:0 18px;margin:12px 0}
+fieldset{border:1px solid var(--line);border-radius:12px;margin:12px 0}
+.error{display:block;color:#a11d1d;font-weight:600}.error:empty{display:none}[aria-invalid=true]{border:2px solid #a11d1d}
+#sourceFind{width:100%}#sources ul{list-style:none;padding:0;margin:0}
+#sources li a{display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px;padding:12px 16px;margin-bottom:8px;background:var(--card);border:1px solid var(--line);border-radius:12px;text-decoration:none}
+#gate{background:var(--card);border:1px solid var(--line);border-radius:20px;margin-top:12vh!important;padding:32px!important;text-align:center;box-shadow:0 12px 40px #0000000d}
+#gate h1{font-size:24px}#button{display:flex;justify-content:center}
+@media(max-width:760px){
+ main{padding:0 14px 96px}header{gap:8px;margin-bottom:16px}h1{font-size:15px}
+ nav{position:fixed;left:0;right:0;bottom:0;background:var(--card);border-top:1px solid var(--line);padding:8px;justify-content:space-around;z-index:6}
+ nav button{flex:1;font-size:12px;padding:6px}
+ dialog{margin:auto auto 0;max-width:100%;border-radius:20px 20px 0 0}
+ #piece{padding:16px 18px;width:100%;bottom:62px}dl{grid-template-columns:8em 1fr}
+}
 </style>
 
 </head>
@@ -122,7 +96,7 @@
         <button id="tabSources" type="button">Repertoire Finder</button>
         <button id="tabSubs" type="button">Submissions</button>
       </nav>
-      <span class="meta"><span id="who"></span> <button id="signOut" type="button">Sign out</button></span>
+      <details id="account"><summary>Account ▾</summary><div><p id="who"></p><button id="signOut" type="button">Sign out</button></div></details>
     </header>
     <section id="sources" hidden>
       <h2>Find new music</h2>
@@ -142,6 +116,14 @@
     <div id="finder">
       <p id="publicNote" class="meta" hidden>Public preview: your personal details are left out.</p>
       <input type="search" id="q" placeholder="Title, composer or theme" aria-label="Search by title, composer, theme or reference number">
+      <div class="bar">
+        <button id="choirButton" type="button" aria-pressed="false">My choir</button>
+        <button type="button" data-group="voicing">Voicing</button>
+        <button type="button" data-group="theme">Theme</button>
+        <button type="button" data-group="purpose">Purpose</button>
+        <button id="openPanel" type="button">All filters</button>
+        <button id="add" type="button">+ Add piece</button>
+      </div>
       <div class="columns">
         <dialog id="panel" aria-label="Filters">
           <h2>Filters</h2>
@@ -157,11 +139,6 @@
           <div id="results"></div>
         </div>
         <section id="piece" aria-label="Piece details" hidden></section>
-      </div>
-      <div class="bar">
-        <button id="choirButton" type="button" class="primary" aria-pressed="false">My choir</button>
-        <button id="openPanel" type="button">Filters</button>
-        <button id="add" type="button">+ Add piece</button>
       </div>
     </div>
     <dialog id="choirDialog" aria-label="My choir">
@@ -606,17 +583,22 @@
     box.type = 'button';
     box.dataset.row = p.row;
     if (p.row === openRow) box.setAttribute('aria-current', 'true');
-    const people = p.composer || p.arranger || 'Composer ' + NONE.toLowerCase();
-    box.append(el('span', p.title, 'title'),
-      el('span', [people + (p.composer && p.arranger ? ', arr. ' + p.arranger : ''), p.voicing, p.duration || 'Duration ' + NONE.toLowerCase()].join(' · '), 'meta'),
-      el('span', splitList(p.themes).slice(0, 3).join(', ') || 'Themes ' + NONE.toLowerCase()),
-      el('span', p.ref || '', 'meta'));
-    if (p.difficulty) box.append(el('span', 'Difficulty ' + stars(p.difficulty)));
-    if (p.details || p.size) box.append(el('span', [p.details && 'Part of: ' + p.details, p.size && 'Size: ' + p.size].filter(Boolean).join(' · ')));
-    // same title more than once: show what sets the versions apart
-    if (twin) box.append(el('span', 'Publisher: ' + (p.publisher || NONE) + ' · Key: ' + (p.key || NONE)));
+    const chips = (values, group, one) => {
+      const row = el('span', '', group);
+      values.filter(Boolean).forEach(v => row.append(el('span', v, one)));
+      return row;
+    };
+    const arranger = p.arranger ? (p.composer ? ', arr. ' : 'arr. ') + p.arranger : '';
+    box.append(chips([p.voicing, p.key, p.duration, p.size], 'badges', 'badge'), el('span', p.title, 'title'),
+      el('span', (p.composer || '') + arranger || 'Composer not yet entered', 'meta'),
+      chips(splitList(p.themes).slice(0, 3), 'tags', 'tag'));
+    if (p.details) box.append(el('span', 'Part of ' + p.details, 'meta'));
+    if (twin) box.append(el('span', 'Publisher: ' + (p.publisher || NONE) + ' · Key: ' + (p.key || NONE), 'meta'));
     if (isUser && p.mine) box.append(el('span', '✓ In your library', 'why'));
     if (note) box.append(el('span', note, 'why'));
+    const foot = el('span', '', 'foot');
+    foot.append(el('span', p.ref || ''), el('span', p.difficulty ? stars(p.difficulty) : ''));
+    box.append(foot);
     box.addEventListener('click', () => openPiece(p));
     return box;
   }
@@ -689,10 +671,10 @@
   }
 
   // wide enough to show a piece beside the results
-  const roomy = window.matchMedia('(min-width: 1100px)');
+  const roomy = { matches: true };
 
   // On computers the filter panel is always visible; on phones it slides up
-  const wide = window.matchMedia('(min-width: 900px)');
+  const wide = { matches: false, addEventListener() {} };
   function layout() {
     if ($('panel').open) $('panel').close();
     if (wide.matches) $('panel').setAttribute('open', '');
@@ -1416,5 +1398,13 @@
   };
 </script>
 <script src="https://accounts.google.com/gsi/client" async></script>
+<script>
+  document.querySelectorAll('[data-group]').forEach(b => b.addEventListener('click', () => {
+    $('panel').showModal();
+    const group = $(b.dataset.group);
+    if (group) group.open = true;
+  }));
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && openRow !== null && !document.querySelector('dialog[open]')) closePiece(); });
+</script>
 </body>
 </html>
