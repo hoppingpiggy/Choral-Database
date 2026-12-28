@@ -72,6 +72,20 @@ fieldset{border:1px solid var(--line);border-radius:12px;margin:12px 0}
  dialog{margin:auto auto 0;max-width:100%;border-radius:20px 20px 0 0}
  #piece{padding:16px 18px;width:100%;bottom:62px}dl{grid-template-columns:8em 1fr}
 }
+#add,#publicNote{display:none!important}
+#avatar{width:44px;height:44px;border-radius:50%;padding:0;overflow:hidden;background:var(--accent);border-color:var(--accent);color:#fff}
+#avatar img{width:100%;height:100%;object-fit:cover}
+.card .small{font-size:12px;color:var(--muted)}
+.toprow{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-bottom:8px}.toprow h2{margin:0}.toprow input{flex:1;min-width:200px;border-radius:999px}
+#sources{max-width:960px}.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:24px;align-items:start}
+#subs{max-width:760px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:0 16px;padding-bottom:12px}
+.grid>fieldset,.grid>.range{grid-column:1/-1}.grid .field{align-self:end}
+.upload{background:var(--soft);border:2px dashed var(--accent);border-radius:16px;padding:8px 18px}
+.submitbar{position:sticky;bottom:0;background:var(--bg);border-top:1px solid var(--line);padding:12px 0;text-align:right}.submitbar [role=status]{text-align:left}
+.row{display:grid;grid-template-columns:1fr auto;gap:2px 12px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 16px;margin-bottom:8px}.row .meta{grid-column:1/-1}
+.row .badge{font-size:12px;font-weight:600;border-radius:999px;padding:2px 10px;background:var(--soft);color:var(--accent)}.row .Rejected{background:#fbeaea;color:#a11d1d}.row .Pending{background:#fff4d6;color:#7a5300}
+.part summary b,.part summary span{display:block}.done{color:var(--accent);font-weight:600}
+@media(max-width:760px){.submitbar{bottom:62px}nav button{font-size:11px;padding:4px}}
 </style>
 
 </head>
@@ -87,30 +101,41 @@ fieldset{border:1px solid var(--line);border-radius:12px;margin:12px 0}
     </div>
     <p id="gateMessage" role="status"></p>
   </section>
-  <main id="app" hidden>
+  <dialog id="profile" aria-label="Account settings">
+  <h2>Account settings</h2>
+  <p id="who" hidden></p><p id="pEmail" class="meta"></p>
+  <label class="field">Name <input id="pName"></label>
+  <label class="field">Choir or organisation <input id="pChoir"></label>
+  <label class="field">Your role, such as conductor or singer <input id="pRole"></label>
+  <p id="pMessage" role="status"></p>
+  <button id="pSave" type="button" class="primary">Save</button><button id="signOut" type="button">Sign out</button><button id="pClose" type="button">Close</button>
+  <p><button id="pDelete" type="button">Delete my account</button></p>
+</dialog>
+<main id="app" hidden>
     <header>
       <h1>Choral Works Database</h1>
       <nav>
         <button id="tabFinder" type="button" aria-current="true">My Library</button>
-        <button id="tabPublic" type="button">Public search</button>
+        <button id="tabPublic" type="button">Search</button>
         <button id="tabSources" type="button">Repertoire Finder</button>
+        <button id="tabSubmit" type="button">Submit a piece</button>
         <button id="tabSubs" type="button">Submissions</button>
       </nav>
-      <details id="account"><summary>Account ▾</summary><div><p id="who"></p><button id="signOut" type="button">Sign out</button></div></details>
+      <button id="avatar" type="button" aria-label="Account settings"></button>
     </header>
     <section id="sources" hidden>
-      <h2>Find new music</h2>
-      <input type="search" id="sourceFind" placeholder="Find a composer or publisher" aria-label="Find a composer or publisher">
-      <div id="sourceLists"></div>
-      <details class="part" id="sourceAdd">
-        <summary>+ Add a composer or publisher</summary>
+      <div class="toprow"><h2>Find new music</h2><input type="search" id="sourceFind" placeholder="Find a composer or publisher" aria-label="Find a composer or publisher"><button id="sourceAdd" type="button" class="primary">Add a composer or publisher</button></div>
+      <div id="sourceLists" class="cols"></div>
+      <dialog id="sourceDialog" aria-label="Add a composer or publisher">
+        <h2>Add a composer or publisher</h2>
         <label class="field">Type <select id="sourceKind"><option value="composer">Composer</option><option value="publisher">Publisher</option></select></label>
-        <label class="field">Name (required) <input id="sourceName" aria-describedby="e_sourceName" required><span class="error" id="e_sourceName"></span></label>
-        <label class="field">Web link (required), starting with https:// <input id="sourceLink" inputmode="url" aria-describedby="e_sourceLink" required><span class="error" id="e_sourceLink"></span></label>
+        <label class="field">Name (required) <input id="sourceName"><span class="error" id="e_sourceName"></span></label>
+        <label class="field">Web link (required) <input id="sourceLink" inputmode="url"><span class="error" id="e_sourceLink"></span></label>
         <p id="sourceMessage" role="status"></p>
-        <p><button id="sourceSave" type="button" class="primary">Add to the list</button></p>
-      </details>
+        <button id="sourceSave" type="button" class="primary">Add to the list</button><button id="sourceClose" type="button">Close</button>
+      </dialog>
     </section>
+
     <section id="subs" hidden style="max-width:640px;margin:auto"></section>
     <section id="editor" hidden></section>
     <div id="finder">
@@ -164,7 +189,8 @@ fieldset{border:1px solid var(--line);border-radius:12px;margin:12px 0}
     savePiece: request => call('savePiece', request), getSources: () => call('getSources'), addSource: request => call('addSource', request),
     saveMine: entry => call('saveMine', entry), removeMine: ref => call('removeMine', ref),
     submitPiece: (values, pdf, ok) => call('submitPiece', values, pdf, ok), mySubmissions: () => call('mySubmissions'),
-    listSubmissions: () => call('listSubmissions'), decideSubmission: request => call('decideSubmission', request), getSubmissionPdf: id => call('getSubmissionPdf', id)
+    listSubmissions: () => call('listSubmissions'), decideSubmission: request => call('decideSubmission', request),
+    getProfile: () => call('getProfile'), saveProfile: p => call('saveProfile', p), deleteAccount: () => call('deleteAccount'), getSubmissionPdf: id => call('getSubmissionPdf', id)
   };
 </script>
   <script>
@@ -589,15 +615,15 @@ fieldset{border:1px solid var(--line);border-radius:12px;margin:12px 0}
       return row;
     };
     const arranger = p.arranger ? (p.composer ? ', arr. ' : 'arr. ') + p.arranger : '';
-    box.append(chips([p.voicing, p.key, p.duration, p.size], 'badges', 'badge'), el('span', p.title, 'title'),
+    box.append(chips([p.voicing, p.duration, p.difficulty && stars(p.difficulty)], 'badges', 'badge'), el('span', p.title, 'title'),
       el('span', (p.composer || '') + arranger || 'Composer not yet entered', 'meta'),
       chips(splitList(p.themes).slice(0, 3), 'tags', 'tag'));
-    if (p.details) box.append(el('span', 'Part of ' + p.details, 'meta'));
-    if (twin) box.append(el('span', 'Publisher: ' + (p.publisher || NONE) + ' · Key: ' + (p.key || NONE), 'meta'));
+    const small = [p.details && 'Part of ' + p.details, twin && p.publisher, twin && p.key].filter(Boolean).join(' · ');
+    if (small) box.append(el('span', small, 'small'));
     if (isUser && p.mine) box.append(el('span', '✓ In your library', 'why'));
     if (note) box.append(el('span', note, 'why'));
     const foot = el('span', '', 'foot');
-    foot.append(el('span', p.ref || ''), el('span', p.difficulty ? stars(p.difficulty) : ''));
+    foot.append(el('span', p.ref || ''));
     box.append(foot);
     box.addEventListener('click', () => openPiece(p));
     return box;
@@ -637,7 +663,7 @@ fieldset{border:1px solid var(--line);border-radius:12px;margin:12px 0}
     });
     Object.keys(NAMES).filter(key => key !== 'maxMinutes').forEach(key =>
       $(key).querySelector('summary').textContent = NAMES[key] + (f[key].length ? ' (' + f[key].length + ')' : ''));
-    if (choirOn) active.unshift(['My choir: ' + Object.keys(choir).join(', '), () => choirOn = false]);
+    if (choirOn) active.unshift([((isUser ? !mineOnly : isPublic) ? 'Choir range: ' : 'My choir: ') + Object.keys(choir).join(', '), () => choirOn = false]);
     $('chips').replaceChildren(...active.map(([label, off]) => {
       const chip = act(label + '  ✕', () => { off(); show(); });
       chip.setAttribute('aria-label', 'Remove ' + label);
@@ -645,7 +671,9 @@ fieldset{border:1px solid var(--line);border-radius:12px;margin:12px 0}
     }));
     if (active.length || query) $('chips').append(act('Clear all', clearAll));
     $('choirButton').setAttribute('aria-pressed', choirOn);
-    $('choirButton').textContent = choirOn ? 'My choir ✓' : 'My choir';
+    const choirName = (isUser ? !mineOnly : isPublic) ? 'Choir range' : 'My choir';
+    $('choirButton').textContent = choirName + (choirOn ? ' ✓' : '');
+    $('choirDialog').querySelector('h2').textContent = choirName;
 
     $('status').textContent = found.length + ' of ' + inView().length + ' pieces';
     $('extra').replaceChildren();
@@ -666,7 +694,7 @@ fieldset{border:1px solid var(--line);border-radius:12px;margin:12px 0}
       const best = tries.sort((a, b) => b[0] - a[0])[0];
       $('results').append(el('p', best && best[0] ? 'No matches. Removing ' + best[1] + ' would show ' + best[0] + '.' : 'No matches. Try Clear all.'));
     }
-    if (mineOnly && !inView().length) $('results').replaceChildren(el('p', 'Your library is empty. Open a piece in Browse and tap Add to my library.'));
+    if (mineOnly && !inView().length) $('results').replaceChildren(el('p', 'Your library is empty. Open a piece in Search and tap Add to my library.'));
     drawPiece(); // keeps the open piece up to date after an edit
   }
 
@@ -1058,7 +1086,8 @@ fieldset{border:1px solid var(--line);border-radius:12px;margin:12px 0}
       // names without a link open a web search instead
       a.href = /^https?:/i.test(s.url) ? s.url : 'https://www.google.com/search?q=' + encodeURIComponent(s.name + ' choral music');
       a.rel = 'noopener';
-      a.append(el('span', s.name === s.url ? shortLink(s.url) : s.name), el('span', s.url ? 'Visit ↗' : 'Search the web ↗'));
+      a.append(el('span', s.name === s.url ? shortLink(s.url) : s.name));
+      if (!s.url) a.append(el('span', 'web search', 'meta'));
       item.append(a);
       list.append(item);
     });
@@ -1151,8 +1180,8 @@ fieldset{border:1px solid var(--line);border-radius:12px;margin:12px 0}
     setMode = browse => { mineOnly = !browse; openRow = null; show(); };
     $('add').hidden = true;
     $('sourceAdd').hidden = true;
-    $('tabPublic').textContent = 'Browse';
-    $('tabSubs').textContent = 'Submit a piece';
+    $('tabSubs').hidden = true;
+    
     $('tabFinder').setAttribute('aria-current', 'false');
     $('tabPublic').setAttribute('aria-current', 'true');
   }
@@ -1224,10 +1253,11 @@ fieldset{border:1px solid var(--line);border-radius:12px;margin:12px 0}
     sections.forEach(([heading, fields], index) => {
       const part = el('details', '', 'part');
       part.open = index === 0;
-      part.append(el('summary', heading));
+      const grid = el('div', '', 'grid');
+      part.append(el('summary', heading), grid);
       box.append(part);
       if (heading.startsWith('Voice ranges')) {
-        Object.keys(PARTS).forEach(p => part.append(rangeRow(p, before, inputs, {})));
+        Object.keys(PARTS).forEach(p => grid.append(rangeRow(p, before, inputs, {})));
         return;
       }
       fields.forEach(([key, label, kind]) => {
@@ -1242,7 +1272,7 @@ fieldset{border:1px solid var(--line);border-radius:12px;margin:12px 0}
             return line.firstChild;
           });
           inputs[key] = () => ticks.filter(t => t.checked).map(t => t.value).join(', ');
-          part.append(set);
+          grid.append(set);
           return;
         }
         const wrap = el('label', name, 'field');
@@ -1252,7 +1282,7 @@ fieldset{border:1px solid var(--line);border-radius:12px;margin:12px 0}
         input.value = before(key);
         inputs[key] = () => input.value.trim();
         wrap.append(input);
-        part.append(wrap);
+        grid.append(wrap);
       });
     });
     return { box, read: () => Object.fromEntries(Object.entries(inputs).map(([k, read]) => [k, read()])) };
@@ -1262,7 +1292,7 @@ fieldset{border:1px solid var(--line);border-radius:12px;margin:12px 0}
     const box = el('div'), file = el('input'), allowed = tick('I am allowed to share this file with the approver (my own work, public domain, or I have permission).', 'yes');
     file.type = 'file';
     file.accept = 'application/pdf';
-    const label = el('label', 'PDF of the piece (required, up to 10 MB). The score, or at least its cover and first page. Only the approver sees it, and it is deleted after the decision.', 'field');
+    const label = el('label', 'PDF of the piece (' + (isUser ? 'required' : 'optional for you') + ', up to 10 MB). The score, or at least its cover and first page. Only the approver sees it, and it is deleted after the decision.', 'field');
     label.append(file);
     box.append(label, allowed);
     const read = () => new Promise((resolve, reject) => {
@@ -1294,12 +1324,14 @@ fieldset{border:1px solid var(--line);border-radius:12px;margin:12px 0}
     });
   }
 
-  function openSubs() {
+  function openSubs(review) {
     showPage('subs');
+    $('tabSubmit').setAttribute('aria-current', !review);
+    $('tabSubs').setAttribute('aria-current', review);
     const box = $('subs');
     box.replaceChildren(el('p', 'Loading…'));
-    (isUser ? Api.mySubmissions() : Api.listSubmissions()).then(list => isUser ? drawSubmit(list) : drawReview(list))
-      .catch(error => box.replaceChildren(el('p', 'Could not load: ' + error.message, 'error'), act('Try again', openSubs)));
+    (review ? Api.listSubmissions() : Api.mySubmissions()).then(list => review ? drawReview(list) : drawSubmit(list))
+      .catch(error => box.replaceChildren(el('p', 'Could not load: ' + error.message, 'error'), act('Try again', () => openSubs(review))));
   }
 
   function drawSubmit(list, notice) {
@@ -1310,9 +1342,17 @@ fieldset{border:1px solid var(--line);border-radius:12px;margin:12px 0}
       () => Api.mySubmissions().then(next => drawSubmit(next, '✓ Sent for approval.')));
     const button = act('Send for approval', () => send(false));
     button.className = 'primary';
-    const mine = list.slice().reverse().map(s => el('p', s.title + ' · ' + s.status + (s.ref ? ' · ' + s.ref : '') + (s.reason ? ' · ' + s.reason : '')));
-    $('subs').replaceChildren(el('h2', 'Submit a piece'), el('p', notice || 'Share a piece that is not in the database yet.'),
-      form.box, pdf.box, button, message, el('h3', 'My submissions'), ...(mine.length ? mine : [el('p', 'None yet.')]));
+    const mine = list.slice().reverse().map(x => {
+      const row = el('div', '', 'row');
+      row.append(el('b', x.title), el('span', x.status, 'badge ' + x.status), el('span', [x.composer, x.ref, x.reason].filter(Boolean).join(' · '), 'meta'));
+      return row;
+    });
+    const upload = el('div', '', 'upload');
+    upload.append(pdf.box);
+    const bar = el('div', '', 'submitbar');
+    bar.append(message, button);
+    $('subs').replaceChildren(el('h2', 'Submit a piece'), el('p', notice || (isUser ? 'Share a piece that is not in the database yet.' : 'Your pieces go to Submissions for approval. The PDF is optional for you.'), notice ? 'done' : 'meta'),
+      upload, form.box, bar, el('h3', 'My submissions'), ...(mine.length ? mine : [el('p', 'Nothing submitted yet.', 'meta')]));
   }
 
   // fetches the file through the site, then offers to view or download it
@@ -1341,7 +1381,9 @@ fieldset{border:1px solid var(--line);border-radius:12px;margin:12px 0}
   function drawReview(list, notice) {
     const cards = list.map(s => {
       const card = el('details', '', 'part'), form = subForm(s), message = el('div'), reason = el('input');
-      card.append(el('summary', s.title + ' · ' + s.composer), el('p', 'From ' + s.email + ' on ' + s.submitted, 'meta'));
+      const head = el('summary');
+      head.append(el('b', s.title), el('span', [s.composer, s.divisi].filter(Boolean).join(' · '), 'meta'), el('span', 'From ' + s.email + ' on ' + s.submitted, 'meta'));
+      card.append(head);
       reason.setAttribute('aria-label', 'Reason for rejecting');
       reason.placeholder = 'Reason, needed to reject';
       const decide = (button, approve, confirmed) => run_(button, message,
@@ -1354,13 +1396,16 @@ fieldset{border:1px solid var(--line);border-radius:12px;margin:12px 0}
       const yes = act('Approve', () => decide(yes, true, false)), no = act('Reject', () => decide(no, false, false));
       yes.className = 'primary';
       if (s.fileId) card.append(pdfViewer(s));
-      card.append(form.box, yes, reason, no, message);
+      const decideBar = el('div', '', 'actions');
+      decideBar.append(yes, reason, no);
+      card.append(form.box, decideBar, message);
       return card;
     });
     $('subs').replaceChildren(el('h2', 'Waiting for approval (' + list.length + ')'), el('p', notice || ''), ...cards);
   }
 
-  $('tabSubs').addEventListener('click', openSubs);
+  $('tabSubs').addEventListener('click', () => openSubs(true));
+  $('tabSubmit').addEventListener('click', () => openSubs(false));
 </script>
 <script>
   // Nothing loads until the server has confirmed who you are
@@ -1369,6 +1414,7 @@ fieldset{border:1px solid var(--line);border-radius:12px;margin:12px 0}
     $('gate').hidden = true;
     $('app').hidden = false;
     $('who').textContent = user.name;
+    setTimeout(() => face(user.name));
     if (user.role !== 'owner') startUser();
     load();
   }
@@ -1382,6 +1428,7 @@ fieldset{border:1px solid var(--line);border-radius:12px;margin:12px 0}
       }
       session = user.session;
       sessionStorage.setItem('session', session);
+      sessionStorage.setItem('picture', user.picture || '');
       enter(user);
     }).catch(error => $('gateMessage').textContent = error.message);
   }
@@ -1405,6 +1452,30 @@ fieldset{border:1px solid var(--line);border-radius:12px;margin:12px 0}
     if (group) group.open = true;
   }));
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && openRow !== null && !document.querySelector('dialog[open]')) closePiece(); });
+</script>
+<script>
+  function face(name) {
+    const picture = sessionStorage.getItem('picture');
+    if (/^https:/.test(picture || '')) {
+      const img = el('img');
+      img.src = picture;
+      img.alt = '';
+      img.referrerPolicy = 'no-referrer';
+      $('avatar').replaceChildren(img);
+    } else $('avatar').textContent = (name || '?').trim().charAt(0).toUpperCase();
+  }
+  const fill = p => { $('pEmail').textContent = p.email; $('pName').value = p.name; $('pChoir').value = p.choir; $('pRole').value = p.position; };
+  const note = text => $('pMessage').textContent = text;
+  $('avatar').addEventListener('click', () => { note(''); $('profile').showModal(); $('pDelete').hidden = !isUser; Api.getProfile().then(fill).catch(e => note(e.message)); });
+  $('pClose').addEventListener('click', () => $('profile').close());
+  $('pSave').addEventListener('click', () => Api.saveProfile({ name: $('pName').value, choir: $('pChoir').value, position: $('pRole').value })
+    .then(p => { fill(p); face(p.name); note('✓ Saved.'); }).catch(e => note(e.message)));
+  $('pDelete').addEventListener('click', () => {
+    if ($('pDelete').textContent === 'Delete my account') return $('pDelete').textContent = 'Tap again: this removes your library for good';
+    Api.deleteAccount().then(() => { sessionStorage.clear(); location.reload(); }).catch(e => note(e.message));
+  });
+  $('sourceAdd').addEventListener('click', () => $('sourceDialog').showModal());
+  $('sourceClose').addEventListener('click', () => $('sourceDialog').close());
 </script>
 </body>
 </html>
