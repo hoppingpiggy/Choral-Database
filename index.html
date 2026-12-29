@@ -93,6 +93,7 @@ fieldset{border:1px solid var(--line);border-radius:12px;margin:12px 0}
   <section id="gate" style="max-width:480px;margin:auto;padding:16px">
     <h1>Choral Works Database</h1>
     <p>Sign in to browse the choral repertoire.</p>
+    <p><label><input type="checkbox" id="keep" checked> Keep me signed in on this device (untick on a shared computer)</label></p>
     <div id="button"></div>
     <div id="notice" hidden>
       <p><b>Privacy notice.</b> Choral Works Database stores your name, your email, what you save in your library and the pieces you submit. It also stores a PDF you submit for checking, which is moved to the trash after the decision. It uses these only to run this site. The site owner can see all of it, and admins can see what you submit; other users cannot see your library. To have your account and data deleted, ask the person who invited you. If you are under 18, ask a parent or teacher before joining.</p>
@@ -178,11 +179,13 @@ fieldset{border:1px solid var(--line);border-radius:12px;margin:12px 0}
   </main>
   <script>
   // CLIENT_ID and SERVER come from config.js
-  let session = sessionStorage.getItem('session') || '';
+  const stored = k => localStorage.getItem(k) || sessionStorage.getItem(k) || '';
+  const forget = () => ['session', 'picture', 'user', 'catalogue'].forEach(k => { localStorage.removeItem(k); sessionStorage.removeItem(k); });
+  let session = stored('session');
   const call = (action, ...args) => fetch(SERVER, { method: 'POST', body: JSON.stringify({ action, session, args }) })
     .then(reply => reply.json()).then(data => {
       if (!data.ok) throw new Error(data.error);
-      if (data.result && data.result.expired) { sessionStorage.removeItem('session'); location.reload(); throw new Error('Please sign in again.'); }
+      if (data.result && data.result.expired) { forget(); location.reload(); throw new Error('Please sign in again.'); }
       return data.result;
     });
   const Api = {
@@ -191,7 +194,8 @@ fieldset{border:1px solid var(--line);border-radius:12px;margin:12px 0}
     saveMine: entry => call('saveMine', entry), removeMine: ref => call('removeMine', ref),
     submitPiece: (values, pdf, ok) => call('submitPiece', values, pdf, ok), mySubmissions: () => call('mySubmissions'),
     listSubmissions: () => call('listSubmissions'), decideSubmission: request => call('decideSubmission', request),
-    getProfile: () => call('getProfile'), saveProfile: p => call('saveProfile', p), deleteAccount: () => call('deleteAccount'), listUsers: () => call('listUsers'), setRole: (email, admin) => call('setRole', email, admin), getSubmissionPdf: id => call('getSubmissionPdf', id)
+    getProfile: () => call('getProfile'), saveProfile: p => call('saveProfile', p), deleteAccount: () => call('deleteAccount'), listUsers: () => call('listUsers'), setRole: (email, admin) => call('setRole', email, admin),
+    suggestCorrection: v => call('suggestCorrection', v), myCorrections: () => call('myCorrections'), listCorrections: () => call('listCorrections'), decideCorrection: v => call('decideCorrection', v), getSubmissionPdf: id => call('getSubmissionPdf', id)
   };
 </script>
   <script>
@@ -547,7 +551,7 @@ fieldset{border:1px solid var(--line);border-radius:12px;margin:12px 0}
     const actions = el('div', '', 'actions');
     if (isUser) {
       if (links(p.link).length) actions.append(linkButton('Open my copy', links(p.link)[0], 'primary'));
-      parts.push(actions, mineForm(p));
+      parts.push(actions, mineForm(p), correctionForm(p));
     } else if (!hide) {
       if (/^https?:/i.test(p.link)) actions.append(linkButton('Open score', p.link, 'primary'));
       else parts.push(el('p', 'Score link not yet entered.', 'meta'));
@@ -1068,7 +1072,7 @@ fieldset{border:1px solid var(--line);border-radius:12px;margin:12px 0}
     $('subs').hidden = page !== 'subs';
     if (page !== 'subs') $('subs').replaceChildren();
     $('tabSubs').setAttribute('aria-current', page === 'subs');
-    $('finder').hidden = page === 'sources';
+    $('finder').hidden = page === 'sources' || page === 'subs';
     $('sources').hidden = page !== 'sources';
     $('tabFinder').setAttribute('aria-current', page === 'finder');
     $('tabPublic').setAttribute('aria-current', page === 'public');
@@ -1424,25 +1428,31 @@ fieldset{border:1px solid var(--line);border-radius:12px;margin:12px 0}
   }
   function signIn(accepted) {
     $('gateMessage').textContent = 'Checking…';
-    call('signIn', credential, accepted).then(user => {
+    call('signIn', credential, accepted, $('keep').checked).then(user => {
       if (user.needsAccept) {
         $('gateMessage').textContent = 'Welcome, ' + user.name + '.';
         $('notice').hidden = false;
         return;
       }
       session = user.session;
-      sessionStorage.setItem('session', session);
-      sessionStorage.setItem('picture', user.picture || '');
+      const box = $('keep').checked ? localStorage : sessionStorage;
+      box.setItem('session', session);
+      box.setItem('picture', user.picture || '');
+      box.setItem('user', JSON.stringify({ name: user.name, role: user.role }));
       enter(user);
     }).catch(error => $('gateMessage').textContent = error.message);
   }
   $('join').addEventListener('click', () => $('agree').checked ? signIn(true) : $('gateMessage').textContent = 'Tick the box to continue.');
   $('signOut').addEventListener('click', () => {
-    const leave = () => { sessionStorage.removeItem('session'); if (window.google) google.accounts.id.disableAutoSelect(); location.reload(); };
+    const leave = () => { forget(); if (window.google) google.accounts.id.disableAutoSelect(); location.reload(); };
     call('signOut').then(leave, leave);
   });
   window.onload = () => {
-    if (session) call('me').then(enter).catch(error => $('gateMessage').textContent = error.message);
+    if (session) {
+      const known = stored('user');
+      if (known) { enter(JSON.parse(known)); call('me').catch(() => {}); } // show the site at once, then confirm
+      else call('me').then(enter).catch(error => $('gateMessage').textContent = error.message);
+    }
     if (!window.google) { $('gateMessage').textContent = 'Google sign-in did not load.'; return; }
     google.accounts.id.initialize({ client_id: CLIENT_ID, callback: reply => { credential = reply.credential; signIn(false); } });
     google.accounts.id.renderButton($('button'), { theme: 'outline', size: 'large' });
@@ -1459,7 +1469,7 @@ fieldset{border:1px solid var(--line);border-radius:12px;margin:12px 0}
 </script>
 <script>
   function face(name) {
-    const picture = sessionStorage.getItem('picture');
+    const picture = stored('picture');
     if (/^https:/.test(picture || '')) {
       const img = el('img');
       img.src = picture;
@@ -1488,10 +1498,103 @@ fieldset{border:1px solid var(--line);border-radius:12px;margin:12px 0}
     .then(p => { fill(p); face(p.name); note('✓ Saved.'); }).catch(e => note(e.message)));
   $('pDelete').addEventListener('click', () => {
     if ($('pDelete').textContent === 'Delete my account') return $('pDelete').textContent = 'Tap again: this removes your library for good';
-    Api.deleteAccount().then(() => { sessionStorage.clear(); location.reload(); }).catch(e => note(e.message));
+    Api.deleteAccount().then(() => { forget(); location.reload(); }).catch(e => note(e.message));
   });
   $('sourceAdd').addEventListener('click', () => $('sourceDialog').showModal());
   $('sourceClose').addEventListener('click', () => $('sourceDialog').close());
+</script>
+<script>
+  // Open with the copy saved last time, then quietly fetch the latest
+  (() => {
+    const fetchFresh = Api.getCatalogue;
+    let first = true;
+    Api.getCatalogue = () => {
+      let saved = null;
+      try { saved = first && JSON.parse(localStorage.getItem('catalogue') || 'null'); } catch (e) {}
+      first = false;
+      const fresh = fetchFresh().then(data => {
+        try { if (localStorage.getItem('session')) localStorage.setItem('catalogue', JSON.stringify(data)); } catch (e) {}
+        return data;
+      });
+      if (!saved) return fresh;
+      fresh.then(data => {
+        if (isUser) { data.pieces.forEach(p => applyMine(p, data.mine[p.ref])); data.lists.tags = myTags(data.pieces); }
+        if (isPublic && !isUser) return;
+        pieces = prepare(data.pieces);
+        lists = data.lists;
+        refreshFilters();
+        show();
+      }).catch(() => {});
+      return Promise.resolve(saved);
+    };
+  })();
+
+  // ===== Corrections =====
+  const FIX_NAMES = { title: 'Title', composer: 'Composer', composer2: 'Second composer', arranger: 'Arranger', arranger2: 'Second arranger', divisi: 'Voicing',
+    key: 'Key', duration: "Duration (like 3'30)", difficulty: 'Difficulty (1 to 5)', sLow: 'Soprano lowest', sHigh: 'Soprano highest', aLow: 'Alto lowest', aHigh: 'Alto highest',
+    tLow: 'Tenor lowest', tHigh: 'Tenor highest', bLow: 'Bass lowest', bHigh: 'Bass highest', workType: 'Type', details: 'Part of', size: 'Size', publisher: 'Publisher',
+    year: 'Year published', language: 'Language', textSource: 'Text source', solis: 'Solos', solo: 'Solo instrument', ensemble: 'Ensemble', orchestra: 'Orchestra',
+    purpose: 'Purpose', themes: 'Themes', buyPhysical: 'Physical copy link', buyDigital: 'Digital copy link', store1: 'Free copy link' };
+
+  function correctionForm(p) {
+    const box = el('details', '', 'part'), field = el('select'), value = el('input'), why = el('input'), message = el('p');
+    box.append(el('summary', 'Suggest a correction'));
+    Object.entries(FIX_NAMES).forEach(([k, name]) => field.add(new Option(name, k)));
+    const now = el('p', '', 'meta');
+    const current = () => { now.textContent = 'It says now: ' + (p[field.value] || NONE); };
+    field.addEventListener('change', current);
+    current();
+    [['Which detail?', field], ['What should it say?', value], ['How do you know? (optional)', why]].forEach(([text, input]) => {
+      const wrap = el('label', text, 'field');
+      wrap.append(input);
+      box.append(wrap);
+    });
+    field.parentElement.after(now);
+    message.setAttribute('role', 'status');
+    const send = act('Send correction', () => {
+      send.disabled = true;
+      message.textContent = 'Sending…';
+      Api.suggestCorrection({ ref: p.ref, field: field.value, value: value.value, note: why.value })
+        .then(() => { message.textContent = '✓ Sent. An admin will check it.'; value.value = why.value = ''; })
+        .catch(e => message.textContent = e.message).finally(() => send.disabled = false);
+    });
+    send.className = 'primary';
+    box.append(send, message);
+    return box;
+  }
+
+  function showFixes(review) {
+    const holder = el('div');
+    $('subs').append(holder);
+    (review ? Api.listCorrections() : Api.myCorrections()).then(list => {
+      holder.replaceChildren(el('h3', review ? 'Corrections waiting (' + list.length + ')' : 'My corrections'),
+        ...list.slice().reverse().map(f => {
+          const row = el('div', '', 'row');
+          row.append(el('b', f.ref + ' · ' + (FIX_NAMES[f.field] || f.field)), el('span', f.status, 'badge ' + f.status),
+            el('span', (f.current || '(blank)') + ' → ' + f.suggested + [f.note, f.reason].filter(Boolean).map(t => ' · ' + t).join(''), 'meta'));
+          if (review) {
+            const bar = el('div', '', 'actions meta'), reason = el('input'), message = el('span');
+            reason.placeholder = 'Reason, needed to reject';
+            reason.setAttribute('aria-label', 'Reason for rejecting');
+            const decide = approve => Api.decideCorrection({ id: f.id, approve, reason: reason.value }).then(() => {
+              row.replaceChildren(el('b', approve ? '✓ Correction applied to ' + f.ref : 'Correction rejected'));
+              if (approve) Api.getCatalogue().then(data => {
+                if (isUser) data.pieces.forEach(p => applyMine(p, data.mine[p.ref]));
+                pieces = prepare(data.pieces); lists = data.lists; refreshFilters(); show();
+              });
+            }).catch(e => message.textContent = e.message);
+            const yes = act('Approve', () => decide(true));
+            yes.className = 'primary';
+            bar.append(el('span', 'From ' + f.email), yes, reason, act('Reject', () => decide(false)), message);
+            row.append(bar);
+          }
+          return row;
+        }), ...(list.length ? [] : [el('p', 'None.', 'meta')]));
+    }).catch(e => holder.replaceChildren(el('p', e.message, 'error')));
+  }
+  const baseSubmit = drawSubmit, baseReview = drawReview;
+  drawSubmit = (list, notice) => { baseSubmit(list, notice); showFixes(false); };
+  drawReview = (list, notice) => { baseReview(list, notice); showFixes(true); };
 </script>
 </body>
 </html>
