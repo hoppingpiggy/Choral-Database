@@ -86,6 +86,11 @@ fieldset{border:1px solid var(--line);border-radius:12px;margin:12px 0}
 .row .badge{font-size:12px;font-weight:600;border-radius:999px;padding:2px 10px;background:var(--soft);color:var(--accent)}.row .Rejected{background:#fbeaea;color:#a11d1d}.row .Pending{background:#fff4d6;color:#7a5300}
 .part summary b,.part summary span{display:block}.done{color:var(--accent);font-weight:600}
 @media(max-width:760px){.submitbar{bottom:62px}nav button{font-size:11px;padding:4px}}
+#prog{max-width:760px;margin:auto}.item{display:flex;gap:12px;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px 14px;margin-bottom:8px}
+.item .what{flex:1;min-width:0}.item .what span{display:block;font-size:13px;color:var(--muted)}.item button{min-width:44px;padding:6px}.item .warn{color:#8a4b00}
+.total{font-size:20px;font-weight:700;margin:16px 0 0}
+@media(max-width:760px){nav button{font-size:10px;padding:2px;min-width:0;line-height:1.2}}
+@media print{header,nav,.noprint,#finder{display:none!important}body{background:#fff}.item{break-inside:avoid;border:0;border-bottom:1px solid #999;border-radius:0}}
 </style>
 
 </head>
@@ -120,6 +125,7 @@ fieldset{border:1px solid var(--line);border-radius:12px;margin:12px 0}
         <button id="tabFinder" type="button" aria-current="true">My Library</button>
         <button id="tabPublic" type="button">Search</button>
         <button id="tabSources" type="button">Repertoire Finder</button>
+        <button id="tabProg" type="button">Programmes</button>
         <button id="tabSubmit" type="button">Submit a piece</button>
         <button id="tabSubs" type="button">Submissions</button>
       </nav>
@@ -139,6 +145,7 @@ fieldset{border:1px solid var(--line);border-radius:12px;margin:12px 0}
     </section>
 
     <section id="subs" hidden style="max-width:640px;margin:auto"></section>
+    <section id="prog" hidden></section>
     <section id="editor" hidden></section>
     <div id="finder">
       <p id="publicNote" class="meta" hidden>Public preview: your personal details are left out.</p>
@@ -195,6 +202,7 @@ fieldset{border:1px solid var(--line);border-radius:12px;margin:12px 0}
     submitPiece: (values, pdf, ok) => call('submitPiece', values, pdf, ok), mySubmissions: () => call('mySubmissions'),
     listSubmissions: () => call('listSubmissions'), decideSubmission: request => call('decideSubmission', request),
     getProfile: () => call('getProfile'), saveProfile: p => call('saveProfile', p), deleteAccount: () => call('deleteAccount'), listUsers: () => call('listUsers'), setRole: (email, admin) => call('setRole', email, admin),
+    myProgrammes: () => call('myProgrammes'), saveProgramme: g => call('saveProgramme', g), deleteProgramme: id => call('deleteProgramme', id),
     suggestCorrection: v => call('suggestCorrection', v), myCorrections: () => call('myCorrections'), listCorrections: () => call('listCorrections'), decideCorrection: v => call('decideCorrection', v), getSubmissionPdf: id => call('getSubmissionPdf', id)
   };
 </script>
@@ -1072,7 +1080,9 @@ fieldset{border:1px solid var(--line);border-radius:12px;margin:12px 0}
     $('subs').hidden = page !== 'subs';
     if (page !== 'subs') $('subs').replaceChildren();
     $('tabSubs').setAttribute('aria-current', page === 'subs');
-    $('finder').hidden = page === 'sources' || page === 'subs';
+    $('finder').hidden = page !== 'finder' && page !== 'public';
+    $('prog').hidden = page !== 'prog';
+    $('tabProg').setAttribute('aria-current', page === 'prog');
     $('sources').hidden = page !== 'sources';
     $('tabFinder').setAttribute('aria-current', page === 'finder');
     $('tabPublic').setAttribute('aria-current', page === 'public');
@@ -1595,6 +1605,155 @@ fieldset{border:1px solid var(--line);border-radius:12px;margin:12px 0}
   const baseSubmit = drawSubmit, baseReview = drawReview;
   drawSubmit = (list, notice) => { baseSubmit(list, notice); showFixes(false); };
   drawReview = (list, notice) => { baseReview(list, notice); showFixes(true); };
+</script>
+<script>
+  // ===== Programme builder =====
+  let programmes = [];
+  const clock = total => Math.floor(total / 60) + "'" + String(total % 60).padStart(2, '0');
+  const byRef = ref => pieces.find(x => x.ref === ref);
+
+  function totals(items) {
+    let total = 0, unknown = 0;
+    items.forEach(i => {
+      if (i.pause) return total += i.pause * 60;
+      const length = seconds((byRef(i.ref) || {}).duration);
+      if (length === null) unknown++; else total += length;
+    });
+    return { total, unknown, text: clock(total) + (unknown ? ' + ' + unknown + ' without a duration' : '') };
+  }
+
+  function openProgrammes() {
+    showPage('prog');
+    $('prog').replaceChildren(el('p', 'Loading…'));
+    Api.myProgrammes().then(list => { programmes = list; drawList(); })
+      .catch(e => $('prog').replaceChildren(el('p', e.message, 'error'), act('Try again', openProgrammes)));
+  }
+
+  function drawList() {
+    const create = act('New programme', () => drawProgramme({ id: '', name: '', date: '', items: [] }));
+    create.className = 'primary';
+    $('prog').replaceChildren(el('h2', 'Programmes'), el('p', 'Plan a concert or service. Only you can see your programmes.', 'meta'), create,
+      ...programmes.map(g => {
+        const row = el('div', '', 'item'), what = el('div', '', 'what');
+        what.append(el('b', g.name), el('span', [g.date, ((n) => n + (n === 1 ? ' piece' : ' pieces'))(g.items.filter(i => i.ref).length), totals(g.items).text].filter(Boolean).join(' · ')));
+        row.append(what, act('Open', () => drawProgramme(JSON.parse(JSON.stringify(g)))));
+        return row;
+      }));
+  }
+
+  function drawProgramme(g) {
+    const name = el('input'), date = el('input'), list = el('div'), total = el('p', '', 'total'), message = el('p'), find = el('input'), options = el('datalist');
+    message.setAttribute('role', 'status');
+    name.value = g.name;
+    date.value = g.date;
+    const field = (text, input) => { const wrap = el('label', text, 'field'); wrap.append(input); return wrap; };
+    const choir = choirNow(), label = x => x.title + ' · ' + (x.composer || x.arranger || '') + ' · ' + x.ref;
+    const dirty = () => message.textContent = 'Not saved yet.';
+    name.addEventListener('input', dirty);
+    date.addEventListener('input', dirty);
+
+    function draw() {
+      list.replaceChildren(...g.items.map((item, n) => {
+        const row = el('div', '', 'item'), what = el('div', '', 'what'), x = item.ref && byRef(item.ref);
+        what.append(el('b', (n + 1) + '. ' + (item.pause ? 'Break' : x ? x.title : 'No longer in the database')));
+        what.append(el('span', item.pause ? item.pause + ' minutes'
+          : x ? [x.composer || x.arranger, x.voicing, x.duration || 'no duration', x.key, x.ref].filter(Boolean).join(' · ') : item.ref));
+        if (x && Object.keys(choir).length && rangeCheck(x, choir).result === 'no') what.append(el('span', 'Outside your saved choir ranges', 'warn'));
+        row.append(what);
+        const controls = [['↑', 'Move up', () => g.items.splice(n - 1, 0, g.items.splice(n, 1)[0]), n === 0],
+          ['↓', 'Move down', () => g.items.splice(n + 1, 0, g.items.splice(n, 1)[0]), n === g.items.length - 1],
+          ['✕', 'Remove', () => g.items.splice(n, 1), false]];
+        controls.forEach(([sign, hint, change, off]) => {
+          const b = act(sign, () => { change(); dirty(); draw(); });
+          b.setAttribute('aria-label', hint);
+          b.className = 'noprint';
+          b.disabled = off;
+          row.append(b);
+        });
+        return row;
+      }));
+      if (!g.items.length) list.append(el('p', 'No pieces yet. Add one below.', 'meta'));
+      total.textContent = 'Total: ' + totals(g.items).text;
+    }
+
+    options.id = 'pieceList';
+    pieces.forEach(x => options.append(new Option(label(x))));
+    find.setAttribute('list', 'pieceList');
+    find.placeholder = 'Type a title or composer';
+    const add = act('Add piece', () => {
+      const x = pieces.find(v => label(v) === find.value);
+      if (!x) return message.textContent = 'Choose a piece from the suggestions.';
+      g.items.push({ ref: x.ref });
+      find.value = '';
+      dirty();
+      draw();
+    });
+    const pause = act('Add a 10-minute break', () => { g.items.push({ pause: 10 }); dirty(); draw(); });
+
+    const keep = () => Api.saveProgramme({ id: g.id, name: name.value, date: date.value, items: g.items }).then(saved => {
+      g.id = saved.id;
+      programmes = programmes.filter(v => v.id !== saved.id).concat(JSON.parse(JSON.stringify(saved)));
+      message.textContent = '✓ Saved.';
+    }).catch(e => message.textContent = e.message);
+    const save = act('Save', () => { message.textContent = 'Saving…'; keep(); });
+    save.className = 'primary';
+    const copy = act('Copy as text', () => {
+      const text = [...[name.value, date.value].filter(Boolean), '', ...g.items.map((i, n) => {
+        const x = i.ref && byRef(i.ref);
+        return (n + 1) + '. ' + (i.pause ? 'Break, ' + i.pause + ' minutes' : x ? x.title + ' – ' + (x.composer || x.arranger || '') + (x.duration ? ' (' + x.duration + ')' : '') : i.ref);
+      }), '', total.textContent].join('\n');
+      navigator.clipboard.writeText(text).then(() => message.textContent = 'Copied.').catch(() => message.textContent = 'Could not copy on this device. Use Print instead.');
+    });
+    const remove = act('Delete', () => {
+      if (remove.textContent === 'Delete') return remove.textContent = 'Tap again to delete';
+      Api.deleteProgramme(g.id).then(() => { programmes = programmes.filter(v => v.id !== g.id); drawList(); }).catch(e => message.textContent = e.message);
+    });
+    remove.hidden = !g.id;
+
+    const tools = el('div', '', 'noprint'), bar = el('div', '', 'actions noprint'), adding = el('div', '', 'actions');
+    adding.append(add, pause);
+    tools.append(field('Add a piece', find), options, adding);
+    bar.append(save, copy, act('Print or save as PDF', () => window.print()), remove);
+    const back = act('← All programmes', drawList);
+    back.className = 'noprint';
+    $('prog').replaceChildren(back, field('Programme name', name), field('Date or occasion', date), list, total, tools, bar, message);
+    draw();
+  }
+
+  // "Add to programme" on every piece
+  const basePiece = drawPiece;
+  drawPiece = () => {
+    basePiece();
+    const x = pieces.find(v => v.row === openRow);
+    if (!x) return;
+    const box = el('details', '', 'part'), choose = el('select'), message = el('p');
+    message.setAttribute('role', 'status');
+    box.append(el('summary', '+ Add to programme'));
+    const add = act('Add', () => {
+      const g = programmes.find(v => v.id === choose.value) || { id: '', name: 'New programme', date: '', items: [] };
+      add.disabled = true;
+      Api.saveProgramme({ ...g, items: g.items.concat({ ref: x.ref }) }).then(saved => {
+        programmes = programmes.filter(v => v.id !== saved.id).concat(saved);
+        message.textContent = '✓ Added to ' + saved.name + '.';
+        fillChoices(saved.id);
+      }).catch(e => message.textContent = e.message).finally(() => add.disabled = false);
+    });
+    add.className = 'primary';
+    const fillChoices = picked => {
+      choose.replaceChildren(...programmes.map(g => new Option(g.name, g.id)), new Option('New programme', ''));
+      if (picked) choose.value = picked;
+    };
+    choose.setAttribute('aria-label', 'Choose a programme');
+    box.addEventListener('toggle', () => {
+      if (!box.open) return;
+      message.textContent = 'Loading…';
+      add.disabled = true;
+      Api.myProgrammes().then(list => { programmes = list; fillChoices(); message.textContent = ''; add.disabled = false; }).catch(e => message.textContent = e.message);
+    });
+    box.append(choose, add, message);
+    $('piece').querySelector('h2').after(box);
+  };
+  $('tabProg').addEventListener('click', openProgrammes);
 </script>
 </body>
 </html>
