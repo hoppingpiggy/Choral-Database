@@ -97,6 +97,7 @@ fieldset{border:1px solid var(--line);border-radius:12px;margin:12px 0}
 .tools>details>summary{list-style:none;border:1px solid var(--edge);border-radius:999px;padding:9px 16px}.tools>details>summary::-webkit-details-marker{display:none}
 .tools>details[open]{order:2;flex-basis:100%;border:1px solid var(--line);border-radius:16px;padding:12px}.tools>details[open]>summary{display:inline-block;margin-bottom:8px}
 .part .actions{gap:12px;margin:8px 0 14px}.part>button{margin:4px 10px 14px 0}
+.builder{margin:8px 0 18px;border-style:solid;padding:6px 18px 16px}#prog .builder>button{margin-top:4px}
 </style>
 
 </head>
@@ -1786,6 +1787,132 @@ fieldset{border:1px solid var(--line);border-radius:12px;margin:12px 0}
     if (fix) $('piece').append(fix);
   };
   $('tabProg').addEventListener('click', openProgrammes);
+</script>
+<script>
+  // ===== Program builder: fixed rules, runs on this device, picks only pieces in the database =====
+  const OCCASIONS = [[/christmas|epiphany/, 'Christmas & Epiphany'], [/advent/, 'Advent'], [/easter|pentecost/, 'Easter & Pentecost'], [/\blent\b|lenten|holy week|good friday|palm sunday/, 'Lent & Holy Week'],
+    [/wedding|marriage/, 'Wedding'], [/funeral|memorial|wake\b|remembrance|all saints|all souls/, 'Funeral & Remembrance'], [/\bmass\b|worship|liturg|church|service/, 'Worship'],
+    [/communion|eucharist/, 'Eucharist'], [/marian|\bmary\b/, 'Marian'], [/competition|contest/, 'Competition'], [/graduation|recognition|celebration|thanksgiving/, 'Ceremonies & Celebrations'],
+    [/folk/, 'Folk Performance'], [/lullab/, 'Lullaby']];
+
+  function understand(text) {
+    const t = ' ' + plain(text) + ' ', want = { purposes: [], themes: [], languages: [] };
+    const hour = /(\d+(?:\.\d+)?)\s*-?\s*(?:hour|hr)/.exec(t), minute = /(\d+)\s*-?\s*min/.exec(t), count = /(\d+)\s*(?:pieces|songs|works|numbers)/.exec(t);
+    if (minute) want.minutes = Number(minute[1]);
+    else if (hour) want.minutes = Math.round(Number(hour[1]) * 60);
+    else if (/half an? hour|half hour/.test(t)) want.minutes = 30;
+    else if (/\ban hour/.test(t)) want.minutes = 60;
+    if (count) want.count = Math.min(30, Number(count[1]));
+    const parts = /\b(s{1,4}a{1,4}t{1,4}b{1,4}|s{1,4}a{1,4}b{1,4}|s{1,4}a{1,4}|t{1,4}b{1,4})\b/.exec(t);
+    if (parts) want.voicing = [...'satb'].filter(c => parts[1].includes(c)).join('').toUpperCase();
+    else if (/\bmixed\b/.test(t)) want.voicing = 'SATB';
+    else if (/women|female|treble|ladies|girls/.test(t)) want.voicing = 'SA';
+    else if (/\bmen\b|\bmale\b|boys/.test(t)) want.voicing = 'TB';
+    else if (/unison|any voice/.test(t)) want.voicing = 'V';
+    OCCASIONS.forEach(([pattern, name]) => { if (pattern.test(t)) want.purposes.push(name); });
+    const has = word => new RegExp('\\b' + word.replace(/[.*+?^${}()|[\]\\]/g, '') + '\\b').test(t);
+    (lists.themes || []).forEach(theme => {
+      if (plain(theme).split('&').map(w => w.trim()).some(has)) want.themes.push(theme);
+    });
+    (lists.languages || []).forEach(l => { if (has(plain(l))) want.languages.push(l); });
+    if (/a ?cappella|unaccompanied/.test(t)) want.acappella = true;
+    if (/\beasy\b|simple|beginner/.test(t)) want.levels = ['1', '2'];
+    else if (/difficult|\bhard\b|advanced|challenging/.test(t)) want.levels = ['4', '5'];
+    want.mine = isUser && /my library|i own|my copies/.test(t);
+    return want;
+  }
+
+  const summary = w => [w.minutes && w.minutes + ' minutes', w.count && w.count + ' pieces', w.voicing, ...w.purposes, ...w.themes, ...w.languages,
+    w.acappella && 'a cappella', w.levels && 'difficulty ' + w.levels.join(' or '), w.mine && 'from my library'].filter(Boolean);
+
+  function candidates(w, choir) {
+    let undated = 0;
+    const list = pieces.filter(x => {
+      const any = (value, chosen) => !chosen.length || splitList(value).some(v => chosen.includes(v));
+      if (w.voicing && x.voicing !== w.voicing && x.voicing !== 'V') return false;
+      if (!any(x.purpose, w.purposes) || !any(x.themes, w.themes) || !any(x.language, w.languages)) return false;
+      if (w.acappella && x.accompaniment !== 'AC') return false;
+      if (w.levels && !w.levels.includes(x.difficulty)) return false;
+      if (w.mine && !x.mine) return false;
+      if (Object.keys(choir).length && rangeCheck(x, choir).result === 'no') return false;
+      if (w.minutes && seconds(x.duration) === null) { undated++; return false; }
+      return true;
+    });
+    return { list, undated };
+  }
+
+  // try many random orders and keep the one closest to the length asked for
+  function choose(w, list) {
+    const goal = w.minutes ? w.minutes * 60 : 0, most = w.count || (goal ? 30 : 6);
+    let best = [], bestScore = -Infinity;
+    for (let attempt = 0; attempt < (goal ? 300 : 1); attempt++) {
+      const picked = [], titles = new Set(), people = {};
+      let total = 0, repeats = 0;
+      for (const x of list.map(v => [Math.random(), v]).sort((a, b) => a[0] - b[0]).map(v => v[1])) {
+        if (picked.length >= most) break;
+        const length = seconds(x.duration) || 0;
+        if (titles.has(plain(x.title)) || (goal && total + length > goal + 120)) continue;
+        repeats += people[x.composer] || 0;
+        people[x.composer] = 1;
+        titles.add(plain(x.title));
+        picked.push(x);
+        total += length;
+        if (goal && total >= goal - 30) break;
+      }
+      const score = -(goal ? Math.abs(goal - total) : 0) - repeats * 20;
+      if (score > bestScore) { best = picked; bestScore = score; }
+    }
+    return best;
+  }
+
+  function builder() {
+    const box = el('div', '', 'upload builder noprint'), ask = el('input'), out = el('div'), choirTick = tick('Only pieces within my saved choir ranges', 'yes');
+    out.setAttribute('role', 'status');
+    ask.placeholder = '30-minute Christmas concert for SATB';
+    const wrap = el('label', 'Describe the program you want', 'field');
+    wrap.append(ask);
+    const saved = choirNow();
+    choirTick.firstChild.checked = !!Object.keys(saved).length;
+    choirTick.hidden = !Object.keys(saved).length;
+    const suggest = () => {
+      const want = understand(ask.value);
+      if (!summary(want).length) return out.replaceChildren(el('p', 'Tell me a length, voicing, occasion, theme or language. For example: 20 minutes for SA, Easter, in Latin.', 'error'));
+      const { list, undated } = candidates(want, choirTick.firstChild.checked ? saved : {});
+      const picked = choose(want, list);
+      const notes = [el('p', 'Understood: ' + summary(want).join(' · '), 'meta')];
+      if (undated) notes.push(el('p', undated + ' matching pieces were left out because they have no duration.', 'meta'));
+      if (!picked.length) return out.replaceChildren(...notes, el('p', 'No pieces fit all of that. Try removing one condition.', 'error'));
+      const total = picked.reduce((sum, x) => sum + (seconds(x.duration) || 0), 0);
+      if (want.minutes && total < want.minutes * 60 - 120) notes.push(el('p', 'There are not enough matching pieces with durations to fill ' + want.minutes + ' minutes.', 'error'));
+      const rows = picked.map((x, n) => {
+        const row = el('div', '', 'item'), what = el('div', '', 'what');
+        what.append(el('b', (n + 1) + '. ' + x.title), el('span', [x.composer || x.arranger, x.voicing, x.duration || 'no duration', x.ref].filter(Boolean).join(' · ')));
+        row.append(what, act('View', () => { showPage('finder'); openPiece(x); }));
+        return row;
+      });
+      const use = act('Use this program', () => {
+        drawProgramme({ id: '', name: ask.value.trim().slice(0, 100), date: '', items: picked.map(x => ({ ref: x.ref })) });
+        $('prog').querySelector('[role=status]').textContent = 'Not saved yet.';
+      });
+      use.className = 'primary';
+      const bar = el('div', '', 'actions');
+      bar.append(use, act('Suggest another', suggest));
+      out.replaceChildren(...notes, ...rows, el('p', 'Total: ' + clock(total), 'total'), bar);
+    };
+    const go = act('Suggest a program', suggest);
+    go.className = 'primary';
+    ask.addEventListener('keydown', e => { if (e.key === 'Enter') suggest(); });
+    box.append(wrap, choirTick, go, out);
+    return box;
+  }
+
+  let kept = null; // the suggestion stays while you move around the program list
+  const plainList = drawList;
+  drawList = () => {
+    plainList();
+    kept = kept || builder();
+    $('prog').querySelector('.meta').after(kept);
+  };
 </script>
 </body>
 </html>
